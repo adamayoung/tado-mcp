@@ -9,19 +9,20 @@ transport on a single URL, `/mcp`, and stores no credentials.
 
 ## Tools
 
-| Tool                  | What it does                                                                                         |
-| --------------------- | ---------------------------------------------------------------------------------------------------- |
-| `list_homes`          | tado X homes on the account, with a `homeId` for the other tools. No tado calls.                     |
-| `list_rooms`          | Rooms with a `roomId`, their devices (model, connection, battery) and the bridge.                    |
-| `get_room_state`      | Live temperature, humidity, target, heating power, manual/boost, open window; all rooms in one call. |
-| `get_schedule`        | One room's weekly schedule: time blocks per day with power and target temperature.                   |
-| `get_room_history`    | One room's day: hourly temperature and humidity, heating periods, setpoints, events.                 |
-| `get_heating_time`    | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call.                   |
-| `get_weather`         | Outside temperature, solar intensity and condition at the home.                                      |
-| `get_presence`        | Home or away, auto (geofencing) or manual, and which tracked phones are home.                        |
-| `get_air_comfort`     | Air freshness, last open window, and each room's temperature/humidity comfort.                       |
-| `get_hot_water_state` | Hot water on or off, schedule/boost/manual, setpoint and next change.                                |
-| `get_api_usage`       | The account's daily tado API quota: limit, calls left, when it refills.                              |
+| Tool                     | What it does                                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `list_homes`             | tado X homes on the account, with a `homeId` for the other tools. No tado calls.                     |
+| `list_rooms`             | Rooms with a `roomId`, their devices (model, connection, battery) and the bridge.                    |
+| `get_room_state`         | Live temperature, humidity, target, heating power, manual/boost, open window; all rooms in one call. |
+| `get_schedule`           | One room's weekly schedule: time blocks per day with power and target temperature.                   |
+| `get_room_history`       | One room's day: hourly temperature and humidity, heating periods, setpoints, events.                 |
+| `get_heating_time`       | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call.                   |
+| `get_weather`            | Outside temperature, solar intensity and condition at the home.                                      |
+| `get_presence`           | Home or away, auto (geofencing) or manual, and which tracked phones are home.                        |
+| `get_air_comfort`        | Air freshness, last open window, and each room's temperature/humidity comfort.                       |
+| `get_hot_water_state`    | Hot water on or off, schedule/boost/manual, setpoint and next change.                                |
+| `get_hot_water_schedule` | Hot water weekly ON/OFF schedule: periods per day, times on and hours on per day and week.           |
+| `get_api_usage`          | The account's daily tado API quota: limit, calls left, when it refills.                              |
 
 Write tools (they change your heating; MCP clients ask before calling them):
 

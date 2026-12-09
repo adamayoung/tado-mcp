@@ -2,6 +2,7 @@ import { heatingControlTools } from './heatingControl.js';
 import { historyTools } from './history.js';
 import { homeTools } from './homes.js';
 import { hotWaterTools } from './hotWater.js';
+import { hotWaterScheduleTools } from './hotWaterSchedule.js';
 import { presenceTools } from './presence.js';
 import { roomTools } from './rooms.js';
 import type { ToolModule } from './types.js';
@@ -18,6 +19,7 @@ export const defaultToolModules: readonly ToolModule[] = [
   weatherTools,
   presenceTools,
   hotWaterTools,
+  hotWaterScheduleTools,
   heatingControlTools,
   usageTools,
 ];
