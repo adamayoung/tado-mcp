@@ -8,6 +8,7 @@ import {
   daysBetween,
   localTime,
   reportKind,
+  startOfDay,
   todayIn,
 } from './dates.js';
 import { jsonResult, READ_ONLY, runTool } from './result.js';
@@ -155,19 +156,20 @@ function series(
   const points: { at: number; value: number }[] = [];
   for (const point of raw ?? []) {
     const at = Date.parse(point.timestamp);
-    if (point.value === null || !Number.isFinite(at) || at < day.from || at > day.to) continue;
+    if (point.value === null || !Number.isFinite(at) || at < day.from || at >= day.to) continue;
     points.push({ at, value: scale(point.value) });
   }
   return points;
 }
 
 /** Summarises one room's day: hourly temperature and humidity, heating, setpoints and events. */
-export function summariseDay(report: DayReport, timeZone: string) {
-  const day = { from: Date.parse(report.interval.from), to: Date.parse(report.interval.to) };
-  if (!Number.isFinite(day.from) || !Number.isFinite(day.to) || day.to <= day.from) {
-    throw new TadoError('upstream', 'Unexpected answer from tado');
-  }
-  const time = (at: number) => (at >= day.to ? '24:00' : localTime(at, timeZone));
+export function summariseDay(report: DayReport, date: string, timeZone: string) {
+  // tado's report window starts before local midnight (around 23:45 the day before), so trim
+  // everything to the requested local day: times then never wrap and hours stay in order.
+  const day = { from: startOfDay(date, timeZone), to: startOfDay(addDays(date, 1), timeZone) };
+  const time = (at: number) => localTime(at, timeZone);
+  // tado ends a day at 23:59:59.999; report that, or anything else in the last minute, as 24:00.
+  const end = (at: number) => (at >= day.to - 60_000 ? '24:00' : localTime(at, timeZone));
   const truncated = { value: false };
   const capped = <T>(items: T[]) => {
     if (items.length > MAX_LISTED) truncated.value = true;
@@ -262,15 +264,15 @@ export function summariseDay(report: DayReport, timeZone: string) {
       minutesByLevel: Object.fromEntries(
         Object.entries(byLevel).map(([level, ms]) => [level, minutes(ms)]),
       ),
-      periods: capped(heating).map((h) => ({ from: time(h.from), to: time(h.to), level: h.level })),
+      periods: capped(heating).map((h) => ({ from: time(h.from), to: end(h.to), level: h.level })),
     },
     setpoints: capped(setpoints).map((s) => ({
       from: time(s.from),
-      to: time(s.to),
+      to: end(s.to),
       power: s.power,
       celsius: s.celsius,
     })),
-    events: capped(events).map((e) => ({ from: time(e.from), to: time(e.to), type: e.type })),
+    events: capped(events).map((e) => ({ from: time(e.from), to: end(e.to), type: e.type })),
     sensorOfflineMinutes: minutes(disconnectedMs),
     ...(truncated.value ? { truncated: true } : {}),
   };
@@ -342,7 +344,7 @@ export const historyTools: ToolModule = {
             `dayReport:${home.id}:${roomId}:${day}`,
             async () => parse(DayReport, await context.tado.get('my', path)),
           );
-          const { summary, counts } = summariseDay(result.value, home.timeZone);
+          const { summary, counts } = summariseDay(result.value, day, home.timeZone);
           return jsonResult(
             {
               homeId: home.id,

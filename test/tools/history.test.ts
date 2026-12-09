@@ -196,6 +196,53 @@ describe('get_room_history', () => {
     expectNoSecrets(lines, ['21.5', '17.04', 'OPEN_WINDOW', DAY]);
   });
 
+  it('trims to the requested local day when tado starts the report the evening before', async () => {
+    const { call, tado } = await connect();
+    const date = '2026-07-01';
+    const base = dayReport(date);
+    // BST: the local day is 2026-06-30T23:00Z to 2026-07-01T23:00Z; tado starts at 22:45Z.
+    const early = '2026-06-30T22:45:00.000Z';
+    const report = {
+      ...base,
+      interval: { from: early, to: '2026-07-01T23:00:00.000Z' },
+      measuredData: {
+        ...base.measuredData,
+        insideTemperature: {
+          dataPoints: [
+            { timestamp: early, value: temp(30) },
+            ...base.measuredData.insideTemperature.dataPoints,
+          ],
+        },
+      },
+      settings: {
+        dataIntervals: [
+          {
+            from: early,
+            to: at('05:30', date),
+            value: { type: 'HEATING', power: 'ON', temperature: temp(17) },
+          },
+          {
+            from: at('05:30', date),
+            to: '2026-07-01T23:00:00.000Z',
+            value: { type: 'HEATING', power: 'ON', temperature: temp(21) },
+          },
+        ],
+      },
+    };
+    tado.state.fixtures.set(REPORT_PATH, report);
+    const result = await call('get_room_history', { roomId: ROOM, date });
+    const content = result.structuredContent as {
+      temperature: { max: number; hourly: { hour: string }[] };
+      setpoints: unknown[];
+    };
+    expect(content.temperature.max).toBe(21.5);
+    expect(content.temperature.hourly.map((h) => h.hour)).toEqual(['01:00', '08:00']);
+    expect(content.setpoints).toEqual([
+      { from: '00:00', to: '06:30', power: 'ON', celsius: 17 },
+      { from: '06:30', to: '24:00', power: 'ON', celsius: 21 },
+    ]);
+  });
+
   it('defaults to today, marked as a partial day', async () => {
     const { call, tado } = await connect();
     const today = todayIn('Europe/London');
