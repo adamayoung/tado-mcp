@@ -9,10 +9,12 @@ transport on a single URL, `/mcp`, and stores no credentials.
 
 ## Tools
 
-| Tool            | What it does                                                                     |
-| --------------- | -------------------------------------------------------------------------------- |
-| `list_homes`    | tado X homes on the account, with a `homeId` for the other tools. No tado calls. |
-| `get_api_usage` | The account's daily tado API quota: limit, calls left, when it refills.          |
+| Tool               | What it does                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| `list_homes`       | tado X homes on the account, with a `homeId` for the other tools. No tado calls.     |
+| `get_api_usage`    | The account's daily tado API quota: limit, calls left, when it refills.              |
+| `get_room_history` | One room's day: hourly temperature and humidity, heating periods, setpoints, events. |
+| `get_heating_time` | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call.   |
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling

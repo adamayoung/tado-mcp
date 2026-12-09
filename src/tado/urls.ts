@@ -7,6 +7,9 @@ export const TADO_MY_API_URL = 'https://my.tado.com/api/v2/';
 /** tado X: rooms, devices, schedules, manual control, quick actions and hot water. */
 export const TADO_HOPS_URL = 'https://hops.tado.com/';
 
+/** Heating running times per day, for the whole home and each room. */
+export const TADO_MINDER_URL = 'https://minder.tado.com/v1/';
+
 /**
  * The public OAuth client id that tado documents for REST API access and its own apps use. It has
  * no secret. Overridable with TADO_CLIENT_ID in case tado changes it.

@@ -1,8 +1,10 @@
 /**
- * A fake tado (login.tado.com, my.tado.com and hops.tado.com) behind `fetch`, for tests.
+ * A fake tado (login.tado.com, my.tado.com, hops.tado.com and minder.tado.com) behind `fetch`,
+ * for tests.
  *
  * Data endpoints answer from `state.fixtures`, keyed `"<host> <path>"`, e.g.
- * `"hops /homes/1234/rooms"` or `"my /api/v2/homes/1234/weather"`. A fixture is the JSON body, or a
+ * `"hops /homes/1234/rooms"`, `"my /api/v2/homes/1234/weather"` or
+ * `"minder /v1/homes/1234/runningTimes"`. A fixture is the JSON body, or a
  * function of the URL returning a body, or a `Response` to send as is. `/me` and `/homes/{id}`
  * are built in.
  */
@@ -37,7 +39,7 @@ export function fakeTado(options: FakeTadoOptions = {}) {
     expiresIn: 599,
     /** Data answers, by `"<host> <path>"`. */
     fixtures: new Map<string, unknown>(),
-    /** Paths requested from my and hops, in order (without host or query). */
+    /** Paths requested from my, hops and minder, in order (host and path, no query). */
     requests: [] as string[],
   };
 
@@ -117,8 +119,13 @@ export function fakeTado(options: FakeTadoOptions = {}) {
       return json(404, {});
     }
 
-    if (url.origin === 'https://my.tado.com' || url.origin === 'https://hops.tado.com') {
-      const host = url.origin === 'https://my.tado.com' ? 'my' : 'hops';
+    const hosts: Record<string, string> = {
+      'https://my.tado.com': 'my',
+      'https://hops.tado.com': 'hops',
+      'https://minder.tado.com': 'minder',
+    };
+    const host = hosts[url.origin];
+    if (host !== undefined) {
       state.apiCalls += 1;
       state.requests.push(`${host} ${url.pathname}`);
       state.remaining -= 1;
@@ -136,7 +143,7 @@ export function fakeTado(options: FakeTadoOptions = {}) {
           typeof fixture === 'function' ? (fixture as (u: URL) => unknown)(url) : fixture;
         return body instanceof Response ? body : json(200, body, quotaHeaders);
       }
-      if (host === 'hops') {
+      if (host !== 'my') {
         return json(404, { errors: [{ code: 'not.found' }] }, quotaHeaders);
       }
       if (url.pathname === '/api/v2/me') {
