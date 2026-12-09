@@ -19,15 +19,15 @@ function limiter(perMinute = 3) {
 describe('ToolCallLimiter', () => {
   it('allows calls up to the limit, then refuses until the window ends', () => {
     const { instance, clock } = limiter();
-    for (let i = 0; i < 3; i++) expect(instance.take('glowmarkt:me@example.com')).toBeUndefined();
+    for (let i = 0; i < 3; i++) expect(instance.take('account-a')).toBeUndefined();
     clock.now = 20_000;
-    expect(instance.take('glowmarkt:me@example.com')).toEqual({
+    expect(instance.take('account-a')).toEqual({
       limit: 3,
       windowMs: MINUTE,
       retryAfterMs: 40_000,
     });
     clock.now = MINUTE;
-    expect(instance.take('glowmarkt:me@example.com')).toBeUndefined();
+    expect(instance.take('account-a')).toBeUndefined();
   });
 
   it('applies the longer window too, and does not count refused calls', () => {
@@ -43,9 +43,9 @@ describe('ToolCallLimiter', () => {
 
   it('keeps accounts apart, ignoring case', () => {
     const { instance } = limiter(1);
-    expect(instance.take('glowmarkt:me@example.com')).toBeUndefined();
-    expect(instance.take('GLOWMARKT:ME@example.com')).toBeDefined();
-    expect(instance.take('glowmarkt:you@example.com')).toBeUndefined();
+    expect(instance.take('account-a')).toBeUndefined();
+    expect(instance.take('ACCOUNT-A')).toBeDefined();
+    expect(instance.take('account-b')).toBeUndefined();
   });
 
   it('explains the refusal without blaming the user', () => {

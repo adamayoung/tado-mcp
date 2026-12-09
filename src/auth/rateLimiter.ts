@@ -17,9 +17,8 @@ interface Entry {
 /**
  * In-memory, fixed-window counter of failed authentication attempts per client key (IP).
  *
- * Successful requests don't count. Because the server can only learn that a password is
- * wrong when the energy source rejects it, tool handlers report those failures through
- * `ToolContext.reportAuthFailure()`, which lands here too.
+ * Successful requests don't count. Wrong sign-in passphrases and accounts refused by
+ * ALLOWED_USERS are recorded here.
  */
 export class FailedAuthLimiter {
   readonly #limit: number;

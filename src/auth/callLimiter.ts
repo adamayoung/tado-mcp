@@ -28,12 +28,12 @@ interface Counter {
 }
 
 /**
- * Per-account tool call limits: a safety net against an agent stuck in a loop, not a quota. Every
- * call also costs calls to the energy source, whose own limits are unknown.
+ * Per-account tool call limits: a safety net against an agent stuck in a loop. tado's own daily
+ * quota is tracked separately (`QuotaTracker`).
  *
  * Fixed windows per account and window length (e.g. 120 a minute and 1500 an hour). A refused
- * call isn't counted. Accounts are keyed by a hash of `source:username`, so the username itself
- * is never held in memory between requests. In memory only: a restart resets it.
+ * call isn't counted. Accounts are keyed by an opaque hash of the account email, so the email
+ * itself is never held in memory between requests. In memory only: a restart resets it.
  */
 export class ToolCallLimiter {
   readonly #windows: readonly CallWindow[];
