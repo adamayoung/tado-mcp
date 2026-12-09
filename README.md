@@ -32,6 +32,7 @@ Write tools (they change your heating; MCP clients ask before calling them):
 | `set_open_window`      | Turn a room's open window mode on (after tado detects one) or off.                                     |
 | `boost_heating`        | Boost every room for 30 minutes (tado X has no per-room boost).                                        |
 | `turn_off_heating`     | Turn every room off until resumed.                                                                     |
+| `set_schedule`         | Replace one day of a room's weekly schedule (00:00–24:00); returns the old blocks to undo.             |
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling

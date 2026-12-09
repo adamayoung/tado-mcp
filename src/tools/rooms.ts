@@ -178,6 +178,18 @@ export function loadRooms(context: ToolContext, homeId: number) {
   );
 }
 
+/** One room's weekly schedule, cached; set_schedule reads it too and forgets it after a write. */
+export function loadSchedule(context: ToolContext, homeId: number, roomId: number) {
+  return cached(context, 'schedule', scheduleKey(homeId, roomId), async () =>
+    parse(
+      ScheduleResponse,
+      await context.tado.get('hops', `homes/${id(homeId)}/rooms/${id(roomId)}/schedule`),
+    ),
+  );
+}
+
+export const scheduleKey = (homeId: number, roomId: number) => `schedule:${homeId}:${roomId}`;
+
 function roomName(room: unknown): string | null {
   if (typeof room !== 'object' || room === null || !('name' in room)) return null;
   const { name } = room;
@@ -303,16 +315,7 @@ export const roomTools: ToolModule = {
       ({ homeId, roomId }) =>
         runTool(context, 'get_schedule', async () => {
           const home = resolveHome(context, homeId);
-          const result = await cached(
-            context,
-            'schedule',
-            `schedule:${home.id}:${roomId}`,
-            async () =>
-              parse(
-                ScheduleResponse,
-                await context.tado.get('hops', `homes/${id(home.id)}/rooms/${id(roomId)}/schedule`),
-              ),
-          );
+          const result = await loadSchedule(context, home.id, roomId);
           const byDay = new Map<string, { start: string; end: string; setting: unknown }[]>();
           for (const block of result.value.schedule) {
             const blocks = byDay.get(block.dayType) ?? [];
