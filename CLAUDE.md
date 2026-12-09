@@ -83,7 +83,7 @@ src/mcp/              context.ts (ToolContext), server.ts (instructions; rate li
 src/tools/            index.ts, homes.ts (list_homes), usage.ts (get_api_usage), history.ts
                       (get_room_history, get_heating_time), weather.ts (get_weather,
                       get_air_comfort), presence.ts (get_presence), hotWater.ts
-                      (get_hot_water_state), dates.ts, result.ts,
+                      (get_hot_water_state), scheduleControl.ts (set_schedule), dates.ts, result.ts,
                       shared.ts (homeIdInput, roomIdInput, resolveHome, cached, freshness)
 test/                 mirrors src; test/fakeTado.ts fakes login, my and hops over fetch
                       (data from state.fixtures; writes
