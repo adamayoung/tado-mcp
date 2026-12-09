@@ -72,11 +72,13 @@ src/http/app.ts       Express: /healthz, POST /mcp, request log, wiring
 src/auth/             middleware.ts (bearer only), rateLimiter.ts, callLimiter.ts, allowList.ts
 src/oauth/            sealer.ts, provider.ts (TadoOAuthProvider), router.ts (SDK router + passphrase
                       and device-code sign-in), loginPage.ts, replay.ts
-src/tado/             auth.ts (device code, refresh), api.ts (TadoApi), quota.ts, session.ts,
-                      errors.ts, urls.ts
+src/tado/             auth.ts (device code, refresh), api.ts (TadoApi), quota.ts, cache.ts
+                      (TadoCache, lifetimes per CacheKind), session.ts, errors.ts, urls.ts
 src/mcp/              context.ts (ToolContext), server.ts (instructions; rate limits + audit wrapper)
-src/tools/            index.ts, homes.ts (list_homes), usage.ts (get_api_usage), result.ts
-test/                 mirrors src; test/fakeTado.ts fakes login.tado.com and my.tado.com over fetch
+src/tools/            index.ts, homes.ts (list_homes), usage.ts (get_api_usage), result.ts,
+                      shared.ts (homeIdInput, roomIdInput, resolveHome, cached, freshness)
+test/                 mirrors src; test/fakeTado.ts fakes login, my and hops over fetch
+                      (data from state.fixtures); test/tools/harness.ts connects an MCP client
 ```
 
 ## How tools are built
@@ -88,7 +90,13 @@ test/                 mirrors src; test/fakeTado.ts fakes login.tado.com and my.
   `details` are audit facts (counts, tado calls spent). Never ids, temperatures, presence or
   emails in audit details.
 - Errors the model can act on are tool results. `TadoApi` throws `TadoError`; `runTool` maps it.
-- Results that come from cache say how fresh they are (`asOf`).
+- Fetch tado data through `cached(context, kind, key, load)` and spread `freshness(result)` into
+  the answer (`asOf`, and `stale` when the quota ran out). Resolve the home with
+  `resolveHome(context, homeId)`. Pick the `CacheKind` that matches the data; add one to
+  `LIFETIMES` in `src/tado/cache.ts` if none fits.
+- Tests use `connect()` from `test/tools/harness.ts` with fixtures shaped like tado's real
+  answers (see the community API notes), and assert `expectNoSecrets(lines)`, the tado calls spent
+  (`tado.state.apiCalls`), a second call served from cache, and the error paths.
 
 ## Style
 

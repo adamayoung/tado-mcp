@@ -1,0 +1,63 @@
+import { z } from 'zod';
+import type { ToolContext } from '../mcp/context.js';
+import type { CacheKind, Cached } from '../tado/cache.js';
+import { TadoError } from '../tado/errors.js';
+import type { Home } from '../tado/session.js';
+
+/** Input field for tools that act on one home. Optional when the account has only one. */
+export const homeIdInput = z
+  .number()
+  .int()
+  .positive()
+  .optional()
+  .describe('The homeId from list_homes. Can be left out when the account has one home.');
+
+/** Input field for tools that act on one room. */
+export const roomIdInput = z
+  .number()
+  .int()
+  .positive()
+  .describe('The roomId from list_rooms or get_room_state.');
+
+/** The home a call is about: the one named, or the only one. Refuses homes outside the session. */
+export function resolveHome(context: ToolContext, homeId: number | undefined): Home {
+  const { homes } = context.session;
+  if (homeId === undefined) {
+    const [only] = homes;
+    if (only !== undefined && homes.length === 1) return only;
+    throw new TadoError('invalid', 'This account has more than one home: pass homeId.');
+  }
+  const home = homes.find((candidate) => candidate.id === homeId);
+  if (home === undefined) throw new TadoError('not_found', 'No such home on this account.');
+  return home;
+}
+
+/** Fetch through the shared cache, with lifetimes scaled to the account's tado quota. */
+export function cached<T>(
+  context: ToolContext,
+  kind: CacheKind,
+  key: string,
+  load: () => Promise<T>,
+): Promise<Cached<T>> {
+  const account = context.session.accountKey;
+  return context.cache.get({
+    account,
+    kind,
+    key,
+    dailyLimit: context.quota.get(account)?.limit,
+    load,
+  });
+}
+
+/** Freshness fields every result built from tado data carries. */
+export function freshness(result: Cached<unknown>): Record<string, unknown> {
+  return {
+    asOf: new Date(result.asOf).toISOString(),
+    ...(result.stale
+      ? {
+          stale: true,
+          staleNote: "tado's daily API quota is used up, so this is the last data fetched.",
+        }
+      : {}),
+  };
+}

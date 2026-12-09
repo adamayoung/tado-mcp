@@ -17,6 +17,7 @@ import { createMcpServer } from '../mcp/server.js';
 import { createOAuthServer } from '../oauth/router.js';
 import { TadoApi } from '../tado/api.js';
 import { TadoAuthClient } from '../tado/auth.js';
+import { TadoCache } from '../tado/cache.js';
 import { QuotaTracker } from '../tado/quota.js';
 import { defaultToolModules, type ToolModule } from '../tools/index.js';
 import type { Logger } from '../util/logger.js';
@@ -33,6 +34,7 @@ export interface AppDependencies {
   /** Per-account tool call limits. Defaults to one built from the config. */
   callLimiter?: ToolCallLimiter;
   quota?: QuotaTracker;
+  cache?: TadoCache;
 }
 
 export function createApp(config: Config, deps: AppDependencies): Express {
@@ -40,6 +42,7 @@ export function createApp(config: Config, deps: AppDependencies): Express {
   const toolModules = deps.toolModules ?? defaultToolModules;
   const fetchImpl = deps.fetch ?? globalThis.fetch;
   const quota = deps.quota ?? new QuotaTracker({ now: deps.now });
+  const cache = deps.cache ?? new TadoCache({ now: deps.now });
   const isAllowed = allowList(config.allowedUsers);
   const limiter =
     deps.limiter ??
@@ -126,6 +129,7 @@ export function createApp(config: Config, deps: AppDependencies): Express {
           quota,
           logger: requestLogger,
         }),
+        cache,
         quota,
         logger: requestLogger,
         client,

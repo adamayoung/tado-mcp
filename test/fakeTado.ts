@@ -1,4 +1,11 @@
-/** A fake tado (login.tado.com and my.tado.com) behind `fetch`, for tests. */
+/**
+ * A fake tado (login.tado.com, my.tado.com and hops.tado.com) behind `fetch`, for tests.
+ *
+ * Data endpoints answer from `state.fixtures`, keyed `"<host> <path>"`, e.g.
+ * `"hops /homes/1234/rooms"` or `"my /api/v2/homes/1234/weather"`. A fixture is the JSON body, or a
+ * function of the URL returning a body, or a `Response` to send as is. `/me` and `/homes/{id}`
+ * are built in.
+ */
 export const EMAIL = 'me@example.com';
 export const HOME_ID = 1234;
 
@@ -28,6 +35,10 @@ export function fakeTado(options: FakeTadoOptions = {}) {
     /** Delay (ms) before answering a refresh, to test concurrency. */
     refreshDelayMs: 0,
     expiresIn: 599,
+    /** Data answers, by `"<host> <path>"`. */
+    fixtures: new Map<string, unknown>(),
+    /** Paths requested from my and hops, in order (without host or query). */
+    requests: [] as string[],
   };
 
   const json = (status: number, body: unknown, extra: Record<string, string> = {}) =>
@@ -106,8 +117,10 @@ export function fakeTado(options: FakeTadoOptions = {}) {
       return json(404, {});
     }
 
-    if (url.origin === 'https://my.tado.com') {
+    if (url.origin === 'https://my.tado.com' || url.origin === 'https://hops.tado.com') {
+      const host = url.origin === 'https://my.tado.com' ? 'my' : 'hops';
       state.apiCalls += 1;
+      state.requests.push(`${host} ${url.pathname}`);
       state.remaining -= 1;
       const auth = new Headers(init?.headers).get('authorization') ?? '';
       const quotaHeaders = {
@@ -116,6 +129,15 @@ export function fakeTado(options: FakeTadoOptions = {}) {
       };
       if (!state.validAccessTokens.has(auth.replace(/^Bearer /, ''))) {
         return json(401, { errors: [{ code: 'unauthorized' }] }, quotaHeaders);
+      }
+      const fixture = state.fixtures.get(`${host} ${url.pathname}`);
+      if (fixture !== undefined) {
+        const body: unknown =
+          typeof fixture === 'function' ? (fixture as (u: URL) => unknown)(url) : fixture;
+        return body instanceof Response ? body : json(200, body, quotaHeaders);
+      }
+      if (host === 'hops') {
+        return json(404, { errors: [{ code: 'not.found' }] }, quotaHeaders);
       }
       if (url.pathname === '/api/v2/me') {
         return json(
