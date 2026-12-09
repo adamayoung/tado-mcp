@@ -21,8 +21,12 @@ Node 22 and 24, and builds and starts the Docker image. `deploy.yml` (owned sepa
 
 ## Non-negotiable rules
 
-1. **Read-only until write tools are approved.** Read tools register with `READ_ONLY`
-   (`src/tools/result.ts`) and send only `GET`s to tado. Write tools (phase 3) need Adam's go-ahead.
+1. **Reads GET, writes are explicit.** Read tools register with `READ_ONLY` (`src/tools/result.ts`)
+   and only call `context.tado.get`. Write tools (approved by Adam 2026-12-09) register with
+   `WRITE` (easy to undo) or `WRITE_DESTRUCTIVE` (replaces a schedule, turns everything off), call
+   `context.tado.send`, pass `{ write: true }` to `runTool`, return the previous state so the
+   change can be undone, default to ending at the next schedule change, and `forget()` the cache
+   entries they change instead of refetching. Never retry a write.
 2. **No credentials stored or logged.** There is no Basic auth: tado tokens rotate, so the only way
    in is a bearer token from our OAuth server (`src/oauth/`). A new `McpServer`, transport and
    `TadoApi` per HTTP request.
@@ -82,7 +86,8 @@ src/tools/            index.ts, homes.ts (list_homes), usage.ts (get_api_usage),
                       (get_hot_water_state), dates.ts, result.ts,
                       shared.ts (homeIdInput, roomIdInput, resolveHome, cached, freshness)
 test/                 mirrors src; test/fakeTado.ts fakes login, my and hops over fetch
-                      (data from state.fixtures); test/tools/harness.ts connects an MCP client
+                      (data from state.fixtures; writes
+                      land in state.writes and answer 204 unless a `"<METHOD> host path"` fixture says otherwise); test/tools/harness.ts connects an MCP client
 ```
 
 ## How tools are built
@@ -94,6 +99,7 @@ test/                 mirrors src; test/fakeTado.ts fakes login, my and hops ove
   `details` are audit facts (counts, tado calls spent). Never ids, temperatures, presence or
   emails in audit details.
 - Errors the model can act on are tool results. `TadoApi` throws `TadoError`; `runTool` maps it.
+  Another 4xx from tado is `rejected` (with `status`); catch it where a tool knows why (e.g. 422).
 - Fetch tado data through `cached(context, kind, key, load)` and spread `freshness(result)` into
   the answer (`asOf`, and `stale` when the quota ran out). Resolve the home with
   `resolveHome(context, homeId)`. Pick the `CacheKind` that matches the data; add one to

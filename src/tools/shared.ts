@@ -61,3 +61,12 @@ export function freshness(result: Cached<unknown>): Record<string, unknown> {
       : {}),
   };
 }
+
+/**
+ * After a write, forget the cached data it changed, so the next read asks tado. Writes don't
+ * refetch themselves: that would spend a call the user may never need.
+ */
+export function forget(context: ToolContext, ...entries: [kind: CacheKind, key?: string][]): void {
+  for (const [kind, key] of entries)
+    context.cache.invalidate(context.session.accountKey, kind, key);
+}

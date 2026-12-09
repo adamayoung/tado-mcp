@@ -2,6 +2,9 @@
  * A fake tado (login.tado.com, my.tado.com, hops.tado.com and minder.tado.com) behind `fetch`,
  * for tests.
  *
+ * Writes (any method but GET) are recorded in `state.writes` and answer 204 unless a fixture keyed
+ * `"<METHOD> <host> <path>"` says otherwise.
+ *
  * Data endpoints answer from `state.fixtures`, keyed `"<host> <path>"`, e.g.
  * `"hops /homes/1234/rooms"`, `"my /api/v2/homes/1234/weather"` or
  * `"minder /v1/homes/1234/runningTimes"`. A fixture is the JSON body, or a
@@ -39,8 +42,11 @@ export function fakeTado(options: FakeTadoOptions = {}) {
     expiresIn: 599,
     /** Data answers, by `"<host> <path>"`. */
     fixtures: new Map<string, unknown>(),
-    /** Paths requested from my, hops and minder, in order (host and path, no query). */
+    /** Paths requested from my, hops and minder, in order (host and path, no query; writes are
+     * prefixed with their method). */
     requests: [] as string[],
+    /** Writes sent to my, hops and minder, in order, with their parsed JSON bodies. */
+    writes: [] as { method: string; host: string; path: string; body: unknown }[],
   };
 
   const json = (status: number, body: unknown, extra: Record<string, string> = {}) =>
@@ -127,7 +133,8 @@ export function fakeTado(options: FakeTadoOptions = {}) {
     const host = hosts[url.origin];
     if (host !== undefined) {
       state.apiCalls += 1;
-      state.requests.push(`${host} ${url.pathname}`);
+      const write = method !== 'GET';
+      state.requests.push(write ? `${method} ${host} ${url.pathname}` : `${host} ${url.pathname}`);
       state.remaining -= 1;
       const auth = new Headers(init?.headers).get('authorization') ?? '';
       const quotaHeaders = {
@@ -136,6 +143,19 @@ export function fakeTado(options: FakeTadoOptions = {}) {
       };
       if (!state.validAccessTokens.has(auth.replace(/^Bearer /, ''))) {
         return json(401, { errors: [{ code: 'unauthorized' }] }, quotaHeaders);
+      }
+      if (write) {
+        state.writes.push({
+          method,
+          host,
+          path: url.pathname,
+          body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+        });
+        const answer = state.fixtures.get(`${method} ${host} ${url.pathname}`);
+        if (answer === undefined) return new Response(null, { status: 204, headers: quotaHeaders });
+        const body: unknown =
+          typeof answer === 'function' ? (answer as (u: URL) => unknown)(url) : answer;
+        return body instanceof Response ? body : json(200, body, quotaHeaders);
       }
       const fixture = state.fixtures.get(`${host} ${url.pathname}`);
       if (fixture !== undefined) {

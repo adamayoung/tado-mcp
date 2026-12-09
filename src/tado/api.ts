@@ -25,6 +25,8 @@ export type HomeDetails = z.infer<typeof HomeResponse>;
 
 type Host = 'my' | 'hops' | 'minder';
 
+export type WriteMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
 const BASES: Record<Host, string> = {
   my: TADO_MY_API_URL,
   hops: TADO_HOPS_URL,
@@ -75,6 +77,26 @@ export class TadoApi {
    * query string, if any, holds only values we built (dates), never user text.
    */
   async get(host: Host, path: string): Promise<unknown> {
+    const body = await this.#request('GET', host, path);
+    if (body === undefined) throw new TadoError('upstream', 'Unexpected answer from tado');
+    return body;
+  }
+
+  /**
+   * A write (POST, PUT, PATCH or DELETE) with an optional JSON body we built. Answers the parsed
+   * JSON, or `undefined` when tado sends no body (204, or 200 with nothing). Writes are never
+   * retried: a repeat could apply twice.
+   */
+  async send(method: WriteMethod, host: Host, path: string, body?: unknown): Promise<unknown> {
+    return this.#request(method, host, path, body);
+  }
+
+  async #request(
+    method: 'GET' | WriteMethod,
+    host: Host,
+    path: string,
+    body?: unknown,
+  ): Promise<unknown> {
     const blocked = this.#quota.blockedForSeconds(this.#account);
     if (blocked > 0) {
       throw new TadoError('rate_limited', 'tado API quota used up', {
@@ -85,24 +107,36 @@ export class TadoApi {
     const url = new URL(path, base);
     if (!url.href.startsWith(base)) throw new TadoError('invalid', 'Bad tado path');
 
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.#accessToken}`,
+      Accept: 'application/json',
+    };
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+
     let res: Response;
     try {
       res = await this.#fetch(url, {
-        headers: { Authorization: `Bearer ${this.#accessToken}`, Accept: 'application/json' },
+        method,
+        headers,
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         redirect: 'error',
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (error) {
-      this.#logger.warn('tado unreachable', { host, error });
+      this.#logger.warn('tado unreachable', { host, method, error });
       throw new TadoError('upstream', 'Could not reach tado');
     }
     this.#quota.record(this.#account, res.status, res.headers);
-    this.#logger.debug('tado call', { host, status: res.status });
+    this.#logger.debug('tado call', { host, method, status: res.status });
 
     if (res.ok) {
-      const body: unknown = await res.json().catch(() => undefined);
-      if (body === undefined) throw new TadoError('upstream', 'Unexpected answer from tado');
-      return body;
+      const text = await res.text().catch(() => '');
+      if (text.trim() === '') return undefined;
+      try {
+        return JSON.parse(text) as unknown;
+      } catch {
+        throw new TadoError('upstream', 'Unexpected answer from tado');
+      }
     }
     switch (res.status) {
       case 401:
@@ -116,11 +150,11 @@ export class TadoApi {
           retryAfterSeconds: this.#quota.blockedForSeconds(this.#account),
         });
       default:
-        this.#logger.warn('tado call failed', { host, status: res.status });
-        throw new TadoError(
-          res.status >= 400 && res.status < 500 ? 'invalid' : 'upstream',
-          'tado could not answer',
-        );
+        this.#logger.warn('tado call failed', { host, method, status: res.status });
+        if (res.status >= 400 && res.status < 500) {
+          throw new TadoError('rejected', 'tado refused the request', { status: res.status });
+        }
+        throw new TadoError('upstream', 'tado could not answer');
     }
   }
 
