@@ -22,7 +22,9 @@ function hotWaterRequest(
     case 'boost':
       return { path: 'boost', body: { boost: 'ON' } };
     case 'stop_boost':
-      return { path: 'boost', body: { boost: 'OFF' } };
+      // boost OFF leaves a lingering manual OFF with no end (seen live); resuming the schedule
+      // ends the boost and hands back to the schedule.
+      return { path: 'resumeSchedule' };
     case 'setpoint':
       return { path: 'manualControl', body: { setpoint } };
     case 'resume_schedule':
@@ -115,8 +117,8 @@ export const presenceControlTools: ToolModule = {
         title: 'Control hot water',
         description:
           'Control the hot water. boost turns it on for 60 minutes, then it returns to the ' +
-          'schedule; stop_boost ends a boost early. setpoint sets the target temperature by ' +
-          'hand (setpointCelsius, within the range get_hot_water_state reports, else 30-65 °C) ' +
+          'schedule; stop_boost ends a boost early and returns to the schedule. setpoint sets ' +
+          'the target temperature by hand (setpointCelsius, within the range get_hot_water_state reports, else 30-65 °C) ' +
           'until the schedule is resumed. resume_schedule goes back to the schedule. Returns ' +
           'the previous state so the change can be undone. Costs one or two tado API calls.',
         inputSchema: {
@@ -221,7 +223,7 @@ export const presenceControlTools: ToolModule = {
 
 const NOTES: Record<HotWaterAction, string> = {
   boost: 'Hot water is boosted for 60 minutes, then follows the schedule again.',
-  stop_boost: 'Any boost is ended; hot water follows the schedule.',
+  stop_boost: 'The boost is ended and hot water follows the schedule again.',
   setpoint: 'Hot water is held at this temperature until the schedule is resumed.',
   resume_schedule: 'Hot water follows the schedule again.',
 };
