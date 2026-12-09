@@ -12,11 +12,12 @@ describe('list_homes', () => {
     expectNoSecrets(lines);
   });
 
-  it('is registered read-only', async () => {
+  it('read tools are registered read-only, write tools as writes', async () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
     for (const tool of tools) {
-      expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
+      const reads = /^(get|list)_/.test(tool.name);
+      expect(tool.annotations?.readOnlyHint, tool.name).toBe(reads);
       expect(tool.name, tool.name).not.toMatch(/tado/);
     }
   });
