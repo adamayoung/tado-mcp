@@ -11,6 +11,25 @@ export const READ_ONLY: ToolAnnotations = {
   openWorldHint: true,
 };
 
+/**
+ * Annotations for write tools that are easy to undo (a manual setting that ends by itself, or a
+ * resume). Repeating one sets the same state again.
+ */
+export const WRITE: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: true,
+};
+
+/** Annotations for write tools that are harder to undo (replacing a schedule, all rooms off). */
+export const WRITE_DESTRUCTIVE: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: true,
+  idempotentHint: true,
+  openWorldHint: true,
+};
+
 /** A successful tool result carrying JSON (pretty-printed text plus structured content). */
 export function jsonResult(data: Record<string, unknown>, details?: AuditDetails): CallToolResult {
   const result: CallToolResult = {
@@ -34,7 +53,9 @@ export async function runTool(
   context: ToolContext,
   tool: string,
   body: () => Promise<CallToolResult>,
+  options: { write?: boolean } = {},
 ): Promise<CallToolResult> {
+  const write = options.write === true;
   try {
     return await body();
   } catch (error) {
@@ -70,13 +91,24 @@ export async function runTool(
         case 'invalid':
           // Our own messages (e.g. "pass homeId"), never tado's text.
           return errorResult(error.message, 'invalid');
+        case 'rejected':
+          return errorResult(
+            write
+              ? 'tado refused this change. It may not apply right now (for example, nothing to ' +
+                  'resume, or a feature this home lacks); check the current state and try again.'
+              : 'tado refused this request. Check the ids and arguments.',
+            'invalid',
+          );
         case 'upstream':
           break;
       }
     }
     context.logger.error('tool failed', { tool, error });
     return errorResult(
-      'Could not reach tado. Try again in a minute.',
+      write
+        ? 'Could not reach tado, so the change may or may not have been made. Check the current ' +
+            'state before trying again.'
+        : 'Could not reach tado. Try again in a minute.',
       isTadoError(error) ? 'upstream' : 'internal',
     );
   }

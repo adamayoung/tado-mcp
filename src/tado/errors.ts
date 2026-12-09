@@ -4,22 +4,30 @@
  * - `forbidden`: the account may not use this (often a feature that needs a tado subscription).
  * - `not_found`: no such home, room or device, or the feature isn't installed.
  * - `rate_limited`: the account's daily API quota is used up.
- * - `invalid`: our request was refused as malformed.
+ * - `invalid`: the request is malformed; the message is ours and safe to show.
+ * - `rejected`: tado answered another 4xx (e.g. 422 for a change it won't make right now).
  * - `upstream`: tado failed, timed out or answered something unexpected.
  */
 export type TadoErrorKind =
-  'auth' | 'forbidden' | 'not_found' | 'rate_limited' | 'invalid' | 'upstream';
+  'auth' | 'forbidden' | 'not_found' | 'rate_limited' | 'invalid' | 'rejected' | 'upstream';
 
 export class TadoError extends Error {
   readonly kind: TadoErrorKind;
   /** For `rate_limited`: seconds until tado says the quota refills, when it says. */
   readonly retryAfterSeconds?: number;
+  /** For `rejected`: tado's HTTP status. */
+  readonly status?: number;
 
-  constructor(kind: TadoErrorKind, message: string, options: { retryAfterSeconds?: number } = {}) {
+  constructor(
+    kind: TadoErrorKind,
+    message: string,
+    options: { retryAfterSeconds?: number; status?: number } = {},
+  ) {
     super(message);
     this.name = 'TadoError';
     this.kind = kind;
     if (options.retryAfterSeconds !== undefined) this.retryAfterSeconds = options.retryAfterSeconds;
+    if (options.status !== undefined) this.status = options.status;
   }
 }
 
