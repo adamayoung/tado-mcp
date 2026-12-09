@@ -63,7 +63,8 @@ export const audits = (lines: string[]) =>
 export const SECRETS = [EMAIL, ACCESS_TOKEN];
 
 export function expectNoSecrets(lines: string[], extra: string[] = []): void {
-  const log = lines.join('\n');
+  // Drop each line's timestamp: "12:00:07.84..." would otherwise match a temperature like 7.84.
+  const log = lines.map((line) => line.replace(/"time":"[^"]*",?/, '')).join('\n');
   for (const secret of [...SECRETS, ...extra]) {
     if (log.includes(secret)) throw new Error(`log contains ${secret}`);
   }
