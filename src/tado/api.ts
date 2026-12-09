@@ -135,7 +135,8 @@ export function id(value: number): string {
   return String(value);
 }
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+/** Validate a tado answer; a shape we do not expect is an upstream failure. */
+export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
   if (!parsed.success) throw new TadoError('upstream', 'Unexpected answer from tado');
   return parsed.data;
