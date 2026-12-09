@@ -1,0 +1,14 @@
+/** tado's OAuth server: device-code sign-in and token refresh. */
+export const TADO_LOGIN_URL = 'https://login.tado.com/oauth2/';
+
+/** Account, home details, presence, weather, phones and day reports (shared with older tado). */
+export const TADO_MY_API_URL = 'https://my.tado.com/api/v2/';
+
+/** tado X: rooms, devices, schedules, manual control, quick actions and hot water. */
+export const TADO_HOPS_URL = 'https://hops.tado.com/';
+
+/**
+ * The public OAuth client id that tado documents for REST API access and its own apps use. It has
+ * no secret. Overridable with TADO_CLIENT_ID in case tado changes it.
+ */
+export const TADO_CLIENT_ID = '1bb50063-6b0c-4d11-bd99-387f4a91cc46';

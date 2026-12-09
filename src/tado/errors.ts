@@ -1,0 +1,28 @@
+/**
+ * Why a tado call failed, coarsely:
+ * - `auth`: tado refused the token (expired or revoked); the user needs to reconnect.
+ * - `forbidden`: the account may not use this (often a feature that needs a tado subscription).
+ * - `not_found`: no such home, room or device, or the feature isn't installed.
+ * - `rate_limited`: the account's daily API quota is used up.
+ * - `invalid`: our request was refused as malformed.
+ * - `upstream`: tado failed, timed out or answered something unexpected.
+ */
+export type TadoErrorKind =
+  'auth' | 'forbidden' | 'not_found' | 'rate_limited' | 'invalid' | 'upstream';
+
+export class TadoError extends Error {
+  readonly kind: TadoErrorKind;
+  /** For `rate_limited`: seconds until tado says the quota refills, when it says. */
+  readonly retryAfterSeconds?: number;
+
+  constructor(kind: TadoErrorKind, message: string, options: { retryAfterSeconds?: number } = {}) {
+    super(message);
+    this.name = 'TadoError';
+    this.kind = kind;
+    if (options.retryAfterSeconds !== undefined) this.retryAfterSeconds = options.retryAfterSeconds;
+  }
+}
+
+export function isTadoError(error: unknown, kind?: TadoErrorKind): error is TadoError {
+  return error instanceof TadoError && (kind === undefined || error.kind === kind);
+}
