@@ -3,6 +3,9 @@ import { id, parse } from '../tado/api.js';
 import { jsonResult, READ_ONLY, runTool } from './result.js';
 import { cached, freshness, homeIdInput, resolveHome } from './shared.js';
 import type { ToolModule } from './types.js';
+import type { ToolContext } from '../mcp/context.js';
+import type { Cached } from '../tado/cache.js';
+import type { Home } from '../tado/session.js';
 
 /** my.tado.com `homes/{id}/state`. `presenceLocked` is absent without a tado subscription. */
 const HomeStateResponse = z.object({
@@ -25,6 +28,18 @@ const MobileDevicesResponse = z
     }),
   )
   .max(100);
+
+export type HomeState = z.infer<typeof HomeStateResponse>;
+
+/**
+ * The home's presence through the cache (`state:{homeId}`, kind presence). Shared with
+ * set_presence, which reports it as the previous state.
+ */
+export function loadHomeState(context: ToolContext, home: Home): Promise<Cached<HomeState>> {
+  return cached(context, 'presence', `state:${home.id}`, async () =>
+    parse(HomeStateResponse, await context.tado.get('my', `homes/${id(home.id)}/state`)),
+  );
+}
 
 /** Whether anyone is home: the home's presence plus the phones tado tracks by geofencing. */
 export const presenceTools: ToolModule = {
@@ -52,9 +67,7 @@ export const presenceTools: ToolModule = {
       ({ homeId, includePhones }) =>
         runTool(context, 'get_presence', async () => {
           const home = resolveHome(context, homeId);
-          const state = await cached(context, 'presence', `state:${home.id}`, async () =>
-            parse(HomeStateResponse, await context.tado.get('my', `homes/${id(home.id)}/state`)),
-          );
+          const state = await loadHomeState(context, home);
           let tadoCalls = state.fromCache ? 0 : 1;
           const answer: Record<string, unknown> = {
             homeId: home.id,
