@@ -1,1 +1,84 @@
-# tado-mcp
+# tado MCP
+
+An [MCP](https://modelcontextprotocol.io) server for [tado°](https://www.tado.com) **tado X**
+smart heating: homes, rooms, temperatures, schedules and more. It speaks the Streamable HTTP
+transport on a single URL, `/mcp`, and stores no credentials.
+
+> Status: phase 1. Sign-in, hosting and the first tools are in place; the read tools (room state,
+> schedules, history, weather, presence, hot water) come next, then write tools.
+
+## Tools
+
+| Tool            | What it does                                                                     |
+| --------------- | -------------------------------------------------------------------------------- |
+| `list_homes`    | tado X homes on the account, with a `homeId` for the other tools. No tado calls. |
+| `get_api_usage` | The account's daily tado API quota: limit, calls left, when it refills.          |
+
+tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
+every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling
+once tado says the quota is used up, and will cache answers so most questions cost 0 or 1 calls.
+
+## Endpoints
+
+| Path                                                 | Purpose                                                      |
+| ---------------------------------------------------- | ------------------------------------------------------------ |
+| `POST /mcp`                                          | MCP (stateless, JSON responses), bearer token from our OAuth |
+| `GET /healthz`                                       | Health check: `{ status, version, revision? }`               |
+| `/.well-known/oauth-*`, `/register`, `/authorize`, … | OAuth 2.1 server                                             |
+| `POST /login`, `/login/poll`, `/login/complete`      | Sign-in: passphrase, then tado's device-code approval        |
+
+## Connecting
+
+Add a custom connector with the URL `https://mcp.example.com/mcp` (Claude.ai, Desktop and mobile),
+or for Claude Code:
+
+```sh
+claude mcp add --transport http tado https://mcp.example.com/mcp
+```
+
+Then sign in: enter the server's sign-in passphrase, open the tado link and approve the request
+there (check the code matches). You're sent back to your app. tado's password never reaches this
+server, and there is no Basic auth option, because tado's tokens rotate on every refresh.
+
+## How sign-in and tokens work
+
+- tado only supports the OAuth device-code flow (since March 2025). Our sign-in page starts it,
+  shows tado's code and link, and waits for the approval.
+- The tado account's email must be in `ALLOWED_USERS`. It's checked at sign-in, at every token
+  refresh and on every MCP request. The page shows the same message for "not allowed" as for a
+  declined sign-in.
+- Nothing is stored server-side. Our tokens are AES-256-GCM envelopes sealed with
+  `OAUTH_TOKEN_KEY`: the access token carries tado's access token and expires just before it; the
+  refresh token carries tado's refresh token.
+- tado rotates refresh tokens: each refresh revokes the old one. So each refresh here does exactly
+  one tado refresh and returns the new pair. A refresh token presented twice within 5 minutes (a
+  client racing itself) gets the same answer instead of spending tado's token twice.
+- Logs hold metadata only: no emails, tokens, codes, temperatures or presence. One `audit` line is
+  written per tool call and per sign-in event.
+
+## Configuration
+
+See [`.env.example`](.env.example). The main settings:
+
+| Variable                                 | Purpose                                                           |
+| ---------------------------------------- | ----------------------------------------------------------------- |
+| `PUBLIC_URL`                             | The origin clients use; the MCP URL is `PUBLIC_URL/mcp`.          |
+| `OAUTH_TOKEN_KEY`                        | Secret. 32 random bytes, base64. Seals every token.               |
+| `SIGNIN_PASSPHRASE`                      | Secret. Asked for on the sign-in page, at least 12 characters.    |
+| `ALLOWED_USERS`                          | tado account emails allowed in.                                   |
+| `ALLOWED_HOSTS`                          | Host headers accepted on `/mcp`.                                  |
+| `OAUTH_REDIRECT_URIS`                    | Extra exact https redirect URIs (Claude's and loopback built in). |
+| `READ_CALLS_PER_MINUTE` / `_HOUR`        | Per-account tool call limits.                                     |
+| `AUTH_FAILURE_LIMIT` / `_WINDOW_SECONDS` | Failed passphrase attempts allowed per IP.                        |
+| `TRUST_PROXY`                            | `loopback` or a hop count (`1` on Azure App Service).             |
+
+## Development
+
+```sh
+npm ci
+npm run check   # typecheck, lint, format check, tests
+npm run dev     # http://localhost:3000 (set PUBLIC_URL, OAUTH_TOKEN_KEY, SIGNIN_PASSPHRASE)
+```
+
+The image is built from the `Dockerfile` and published as `ghcr.io/adamayoung/tado-mcp`.
+Deployment: [docs/deploy.md](docs/deploy.md).

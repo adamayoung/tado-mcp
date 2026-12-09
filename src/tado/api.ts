@@ -1,0 +1,135 @@
+import { z } from 'zod';
+import type { Logger } from '../util/logger.js';
+import { TadoError } from './errors.js';
+import type { QuotaTracker } from './quota.js';
+import { TADO_HOPS_URL, TADO_MY_API_URL } from './urls.js';
+
+const TIMEOUT_MS = 15_000;
+
+/** tado's hardware line: `LINE_X` is tado X, `PRE_LINE_X` the older V3/V3+ range. */
+export type HomeGeneration = 'LINE_X' | 'PRE_LINE_X' | (string & {});
+
+export const MeResponse = z.object({
+  email: z.string().min(1).max(320),
+  homes: z.array(z.object({ id: z.number().int().positive(), name: z.string().max(200) })).max(50),
+});
+export type Me = z.infer<typeof MeResponse>;
+
+export const HomeResponse = z.object({
+  id: z.number().int().positive(),
+  name: z.string().max(200),
+  dateTimeZone: z.string().min(1).max(64),
+  generation: z.string().max(32).optional(),
+});
+export type HomeDetails = z.infer<typeof HomeResponse>;
+
+type Host = 'my' | 'hops';
+
+const BASES: Record<Host, string> = { my: TADO_MY_API_URL, hops: TADO_HOPS_URL };
+
+export interface TadoApiOptions {
+  fetch: typeof fetch;
+  /** tado access token for this request. Never logged. */
+  accessToken: string;
+  /** Opaque per-account key for quota tracking (a hash, not the email). */
+  account: string;
+  quota: QuotaTracker;
+  logger: Logger;
+}
+
+/**
+ * tado's REST API for one signed-in account. Every response's rate-limit headers go to the quota
+ * tracker, and once tado says the quota is used up, calls stop until it refills instead of
+ * spending more requests on 429s.
+ */
+export class TadoApi {
+  readonly #fetch: typeof fetch;
+  readonly #accessToken: string;
+  readonly #account: string;
+  readonly #quota: QuotaTracker;
+  readonly #logger: Logger;
+
+  constructor(options: TadoApiOptions) {
+    this.#fetch = options.fetch;
+    this.#accessToken = options.accessToken;
+    this.#account = options.account;
+    this.#quota = options.quota;
+    this.#logger = options.logger;
+  }
+
+  /** The signed-in user: email and the homes they can see. */
+  async getMe(): Promise<Me> {
+    return parse(MeResponse, await this.get('my', 'me'));
+  }
+
+  async getHome(homeId: number): Promise<HomeDetails> {
+    return parse(HomeResponse, await this.get('my', `homes/${id(homeId)}`));
+  }
+
+  /** GET a JSON resource. `path` is relative to the host's base and built from validated ids. */
+  async get(host: Host, path: string): Promise<unknown> {
+    const blocked = this.#quota.blockedForSeconds(this.#account);
+    if (blocked > 0) {
+      throw new TadoError('rate_limited', 'tado API quota used up', {
+        retryAfterSeconds: blocked,
+      });
+    }
+    const base = BASES[host];
+    const url = new URL(path, base);
+    if (!url.href.startsWith(base)) throw new TadoError('invalid', 'Bad tado path');
+
+    let res: Response;
+    try {
+      res = await this.#fetch(url, {
+        headers: { Authorization: `Bearer ${this.#accessToken}`, Accept: 'application/json' },
+        redirect: 'error',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      this.#logger.warn('tado unreachable', { host, error });
+      throw new TadoError('upstream', 'Could not reach tado');
+    }
+    this.#quota.record(this.#account, res.status, res.headers);
+    this.#logger.debug('tado call', { host, status: res.status });
+
+    if (res.ok) {
+      const body: unknown = await res.json().catch(() => undefined);
+      if (body === undefined) throw new TadoError('upstream', 'Unexpected answer from tado');
+      return body;
+    }
+    switch (res.status) {
+      case 401:
+        throw new TadoError('auth', 'tado refused the sign-in');
+      case 403:
+        throw new TadoError('forbidden', 'tado refused access to this');
+      case 404:
+        throw new TadoError('not_found', 'tado has no such item');
+      case 429:
+        throw new TadoError('rate_limited', 'tado API quota used up', {
+          retryAfterSeconds: this.#quota.blockedForSeconds(this.#account),
+        });
+      default:
+        this.#logger.warn('tado call failed', { host, status: res.status });
+        throw new TadoError(
+          res.status >= 400 && res.status < 500 ? 'invalid' : 'upstream',
+          'tado could not answer',
+        );
+    }
+  }
+
+  toJSON(): string {
+    return '[TadoApi]';
+  }
+}
+
+/** A tado id, checked before it goes into a URL path. */
+export function id(value: number): string {
+  if (!Number.isSafeInteger(value) || value <= 0) throw new TadoError('invalid', 'Bad id');
+  return String(value);
+}
+
+function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw new TadoError('upstream', 'Unexpected answer from tado');
+  return parsed.data;
+}
