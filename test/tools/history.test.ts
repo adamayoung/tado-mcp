@@ -243,6 +243,31 @@ describe('get_room_history', () => {
     ]);
   });
 
+  it("drops the next day's block that tado starts at 23:59", async () => {
+    const { call, tado } = await connect();
+    const end = `${DAY}T23:59:59.999Z`;
+    const setpoint = (from: string, to: string, celsius: number) => ({
+      from,
+      to,
+      value: { type: 'HEATING', power: 'ON', temperature: temp(celsius) },
+    });
+    tado.state.fixtures.set(REPORT_PATH, {
+      ...dayReport(),
+      settings: {
+        dataIntervals: [
+          setpoint(at('00:00'), at('23:00'), 17),
+          setpoint(at('23:00'), at('23:59'), 18),
+          setpoint(at('23:59'), end, 16),
+        ],
+      },
+    });
+    const result = await call('get_room_history', { roomId: ROOM, date: DAY });
+    expect((result.structuredContent as { setpoints: unknown[] }).setpoints).toEqual([
+      { from: '00:00', to: '23:00', power: 'ON', celsius: 17 },
+      { from: '23:00', to: '24:00', power: 'ON', celsius: 18 },
+    ]);
+  });
+
   it('defaults to today, marked as a partial day', async () => {
     const { call, tado } = await connect();
     const today = todayIn('Europe/London');
