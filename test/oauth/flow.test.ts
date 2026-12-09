@@ -208,6 +208,17 @@ describe('Sign-in', () => {
     expect(login.text).not.toContain('device-code-1');
   });
 
+  it('lets apps that open tado in place of the page approve elsewhere', async () => {
+    const s = setup();
+    const { login } = await start(s);
+    // In-app sign-in windows (e.g. a phone app) have no tabs: the page says how to approve in
+    // another browser, offers to copy the link, and checks again as soon as it's shown again.
+    expect(login.text).toContain('<strong>login.tado.com/oauth2/device</strong>');
+    expect(login.text).toContain('id="copy"');
+    expect(login.text).toContain("addEventListener('visibilitychange'");
+    expect(login.text).toContain("addEventListener('pageshow'");
+  });
+
   it('waits while pending, honouring the interval, then redirects with code, state and iss', async () => {
     const s = setup();
     const { login } = await start(s);

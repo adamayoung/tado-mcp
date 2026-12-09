@@ -102,13 +102,19 @@ server.</p>`,
 
 export function renderApprovePage(options: ApprovePageOptions, nonce: string): string {
   const device = escapeHtml(options.device);
+  const link = escapeHtml(options.verificationUrl);
+  const shortLink = escapeHtml(displayUrl(options.verificationUrl));
   return page(
     'Approve in tado',
     `<h1>Approve in tado</h1>
 <p>Open tado, sign in if asked, and approve the request. Check it shows this code:</p>
 <p class="code">${escapeHtml(options.userCode)}</p>
-<a class="button" href="${escapeHtml(options.verificationUrl)}" target="_blank"
+<a id="open" class="button" href="${link}" target="_blank"
   rel="noopener noreferrer">Open tado to approve</a>
+<p class="warn">Keep this page open: it carries on by itself once you approve. If you're signing
+in from an app, tado may open in place of this page; instead, approve in another browser or on
+another device: go to <strong>${shortLink}</strong> and enter the code above, or copy the link.</p>
+<button id="copy" type="button" class="secondary" hidden>Copy tado link</button>
 ${destination(options)}
 ${errorLine(options.error)}
 <p id="status" class="small" role="status">Waiting for you to approve in tado…</p>
@@ -118,10 +124,18 @@ ${errorLine(options.error)}
 </form>
 <script nonce="${nonce}">
 (() => {
-  const device = ${JSON.stringify(options.device).replaceAll('<', '\\u003c')};
+  const device = ${scriptString(options.device)};
+  const link = ${scriptString(options.verificationUrl)};
   const status = document.getElementById('status');
+  const copy = document.getElementById('copy');
   let wait = ${Math.max(1, options.intervalSeconds)} * 1000;
-  const poll = async () => {
+  let timer;
+  let busy = false;
+  let finished = false;
+  const later = (ms) => { clearTimeout(timer); timer = setTimeout(poll, ms); };
+  async function poll() {
+    if (busy || finished) return;
+    busy = true;
     try {
       const res = await fetch('login/poll', {
         method: 'POST',
@@ -129,22 +143,62 @@ ${errorLine(options.error)}
         body: new URLSearchParams({ device }),
       });
       const body = await res.json();
-      if (body.status === 'done') { window.location.assign(body.redirect); return; }
-      if (body.status === 'pending') {
-        if (typeof body.interval === 'number') wait = body.interval * 1000;
-        setTimeout(poll, wait);
+      if (body.status === 'done') {
+        finished = true;
+        status.textContent = 'Approved. Returning to your app…';
+        window.location.assign(body.redirect);
         return;
       }
+      if (body.status === 'pending') {
+        if (typeof body.interval === 'number') wait = body.interval * 1000;
+        later(wait);
+        return;
+      }
+      finished = true;
       status.textContent = body.message || 'Sign-in failed. Start again from your app.';
       status.className = 'error';
     } catch {
-      setTimeout(poll, wait * 2);
+      later(wait * 2);
+    } finally {
+      busy = false;
     }
-  };
-  setTimeout(poll, wait);
+  }
+  // Coming back from tado (another tab, app or the back button): check straight away rather than
+  // waiting for a timer the browser may have paused while this page was hidden.
+  const check = () => { if (document.visibilityState === 'visible') poll(); };
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('focus', check);
+  window.addEventListener('pageshow', check);
+  if (navigator.clipboard) {
+    copy.hidden = false;
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(link);
+        copy.textContent = 'Link copied';
+      } catch {
+        copy.textContent = 'Could not copy: use the address above';
+      }
+    });
+  }
+  later(wait);
 })();
 </script>`,
   );
+}
+
+/** A URL without its query, for people to type: e.g. login.tado.com/device. */
+function displayUrl(value: string): string {
+  try {
+    const url = new URL(value);
+    return `${url.host}${url.pathname === '/' ? '' : url.pathname}`;
+  } catch {
+    return value;
+  }
+}
+
+/** A JSON string literal that is safe inside an inline script. */
+function scriptString(value: string): string {
+  return JSON.stringify(value).replaceAll('<', '\\u003c');
 }
 
 function page(title: string, body: string): string {
