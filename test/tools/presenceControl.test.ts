@@ -118,7 +118,8 @@ describe('set_hot_water', () => {
     expect(stop.structuredContent).toMatchObject({ undo: 'set_hot_water with action boost' });
     await call('set_hot_water', { action: 'resume_schedule' });
     expect(tado.state.writes).toEqual([
-      { method: 'POST', host: 'hops', path: `${DHW_BASE}/boost`, body: { boost: 'OFF' } },
+      // stop_boost resumes the schedule: boost OFF would leave a manual OFF with no end.
+      { method: 'POST', host: 'hops', path: `${DHW_BASE}/resumeSchedule`, body: undefined },
       { method: 'POST', host: 'hops', path: `${DHW_BASE}/resumeSchedule`, body: undefined },
     ]);
   });
