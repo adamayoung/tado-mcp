@@ -1,0 +1,333 @@
+import { z } from 'zod';
+import type { ToolContext } from '../mcp/context.js';
+import { id } from '../tado/api.js';
+import { isTadoError, TadoError } from '../tado/errors.js';
+import type { Home } from '../tado/session.js';
+import { jsonResult, runTool, WRITE, WRITE_DESTRUCTIVE } from './result.js';
+import { loadRooms, roomState } from './rooms.js';
+import { forget, freshness, homeIdInput, resolveHome, roomIdInput } from './shared.js';
+import type { ToolModule } from './types.js';
+
+const MIN_CELSIUS = 5;
+const MAX_CELSIUS = 30;
+
+/** tado's names for how long a manual setting lasts. */
+const TERMINATIONS = {
+  next_schedule_change: 'NEXT_TIME_BLOCK',
+  timer: 'TIMER',
+  until_resumed: 'MANUAL',
+} as const;
+
+/**
+ * The state before a write, so the model can tell the user what changed and undo it. Read from
+ * the shared room state cache: free when fresh, otherwise one tado call (which also checks the
+ * room exists before we write to it).
+ */
+async function before(context: ToolContext, home: Home, roomId?: number) {
+  const result = await loadRooms(context, home.id);
+  const rooms =
+    roomId === undefined ? result.value : result.value.filter((room) => room.id === roomId);
+  if (roomId !== undefined && rooms.length === 0) {
+    throw new TadoError('not_found', 'No such room');
+  }
+  return {
+    rooms: rooms.map(roomState),
+    asOf: freshness(result).asOf,
+    tadoCalls: result.fromCache ? 0 : 1,
+  };
+}
+
+/** Writes change every room's live state: the next read must ask tado. */
+function forgetRooms(context: ToolContext, home: Home): void {
+  forget(context, ['roomState', `rooms:${home.id}`]);
+}
+
+/** Heating writes: one room's temperature, open window mode, and home-wide quick actions. */
+export const heatingControlTools: ToolModule = {
+  name: 'heatingControl',
+  register(server, context) {
+    server.registerTool(
+      'set_room_temperature',
+      {
+        title: 'Set room temperature',
+        description:
+          'Set one room to a target temperature (5 to 30 °C, in 0.1 steps) or turn its heating ' +
+          'off, overriding the schedule. By default the override ends at the next scheduled ' +
+          'change; it can instead last a number of minutes, or until resumed with ' +
+          'resume_schedule. Ask the user before calling. Returns the room as it was before, so ' +
+          'the change can be undone. Costs one or two tado API calls.',
+        inputSchema: {
+          homeId: homeIdInput,
+          roomId: roomIdInput,
+          temperatureCelsius: z
+            .number()
+            .min(MIN_CELSIUS)
+            .max(MAX_CELSIUS)
+            .optional()
+            .describe('Target temperature in °C, 5 to 30. Leave out when off is true.'),
+          off: z
+            .boolean()
+            .optional()
+            .describe("Turn the room's heating off instead of setting a temperature."),
+          until: z
+            .enum(['next_schedule_change', 'timer', 'until_resumed'])
+            .optional()
+            .describe(
+              'When the override ends: at the next schedule change (default), after ' +
+                'durationMinutes, or only when resumed.',
+            ),
+          durationMinutes: z
+            .number()
+            .int()
+            .min(5)
+            .max(24 * 60)
+            .optional()
+            .describe('For until "timer": how long the override lasts, 5 to 1440 minutes.'),
+        },
+        annotations: WRITE,
+      },
+      ({ homeId, roomId, temperatureCelsius, off, until, durationMinutes }) =>
+        runTool(
+          context,
+          'set_room_temperature',
+          async () => {
+            const end = until ?? 'next_schedule_change';
+            if (off === true && temperatureCelsius !== undefined) {
+              throw new TadoError('invalid', 'Pass either temperatureCelsius or off, not both.');
+            }
+            if (off !== true && temperatureCelsius === undefined) {
+              throw new TadoError('invalid', 'Pass temperatureCelsius, or off: true.');
+            }
+            if (end === 'timer' && durationMinutes === undefined) {
+              throw new TadoError('invalid', 'until "timer" needs durationMinutes.');
+            }
+            if (end !== 'timer' && durationMinutes !== undefined) {
+              throw new TadoError('invalid', 'durationMinutes only goes with until "timer".');
+            }
+            const home = resolveHome(context, homeId);
+            const previous = await before(context, home, roomId);
+
+            const target =
+              temperatureCelsius === undefined
+                ? undefined
+                : Math.round(temperatureCelsius * 10) / 10;
+            const body = {
+              setting:
+                target === undefined
+                  ? { power: 'OFF' }
+                  : { power: 'ON', isBoost: false, temperature: { value: target } },
+              termination: {
+                type: TERMINATIONS[end],
+                ...(durationMinutes === undefined
+                  ? {}
+                  : { durationInSeconds: durationMinutes * 60 }),
+              },
+            };
+            await context.tado.send(
+              'POST',
+              'hops',
+              `homes/${id(home.id)}/rooms/${id(roomId)}/manualControl`,
+              body,
+            );
+            forgetRooms(context, home);
+
+            return jsonResult(
+              {
+                homeId: home.id,
+                roomId,
+                set: {
+                  power: target === undefined ? 'OFF' : 'ON',
+                  targetCelsius: target ?? null,
+                  until: end,
+                  ...(durationMinutes === undefined ? {} : { durationMinutes }),
+                },
+                previous: previous.rooms[0] ?? null,
+                previousAsOf: previous.asOf,
+                undo: 'resume_schedule with this roomId returns the room to its schedule.',
+              },
+              { tadoCalls: previous.tadoCalls + 1, off: target === undefined, until: end },
+            );
+          },
+          { write: true },
+        ),
+    );
+
+    server.registerTool(
+      'resume_schedule',
+      {
+        title: 'Resume schedule',
+        description:
+          "End manual overrides and boost so heating follows the schedule again: one room's, or " +
+          'every room in the home when roomId is left out. Ask the user before calling. Returns ' +
+          'the rooms as they were before. Costs one or two tado API calls.',
+        inputSchema: {
+          homeId: homeIdInput,
+          roomId: roomIdInput.optional().describe('Only this room. Leave out for every room.'),
+        },
+        annotations: WRITE,
+      },
+      ({ homeId, roomId }) =>
+        runTool(
+          context,
+          'resume_schedule',
+          async () => {
+            const home = resolveHome(context, homeId);
+            const previous = await before(context, home, roomId);
+            if (roomId === undefined) {
+              await context.tado.send(
+                'POST',
+                'hops',
+                `homes/${id(home.id)}/quickActions/resumeSchedule`,
+              );
+            } else {
+              await context.tado.send(
+                'DELETE',
+                'hops',
+                `homes/${id(home.id)}/rooms/${id(roomId)}/manualControl`,
+              );
+            }
+            forgetRooms(context, home);
+            return jsonResult(
+              {
+                homeId: home.id,
+                ...(roomId === undefined ? { allRooms: true } : { roomId }),
+                resumed: true,
+                previous: previous.rooms,
+                previousAsOf: previous.asOf,
+              },
+              { tadoCalls: previous.tadoCalls + 1, allRooms: roomId === undefined },
+            );
+          },
+          { write: true },
+        ),
+    );
+
+    server.registerTool(
+      'set_open_window',
+      {
+        title: 'Set open window mode',
+        description:
+          "Turn a room's open window mode on (heating pauses) or off (heating resumes). tado " +
+          'only allows turning it on after it has detected an open window in that room. This ' +
+          'is not the open window detection setting. Ask the user before calling. Costs one or ' +
+          'two tado API calls.',
+        inputSchema: {
+          homeId: homeIdInput,
+          roomId: roomIdInput,
+          active: z.boolean().describe('true pauses heating for an open window; false ends it.'),
+        },
+        annotations: WRITE,
+      },
+      ({ homeId, roomId, active }) =>
+        runTool(
+          context,
+          'set_open_window',
+          async () => {
+            const home = resolveHome(context, homeId);
+            const previous = await before(context, home, roomId);
+            try {
+              await context.tado.send(
+                active ? 'POST' : 'DELETE',
+                'hops',
+                `homes/${id(home.id)}/rooms/${id(roomId)}/openWindow`,
+              );
+            } catch (error) {
+              if (isTadoError(error, 'rejected')) {
+                throw new TadoError(
+                  'invalid',
+                  active
+                    ? 'tado refused: open window mode can only be turned on after tado detects ' +
+                        'an open window in this room.'
+                    : 'tado refused: open window mode is not on in this room.',
+                );
+              }
+              throw error;
+            }
+            forgetRooms(context, home);
+            return jsonResult(
+              {
+                homeId: home.id,
+                roomId,
+                openWindow: active,
+                previousOpenWindow: previous.rooms[0]?.openWindow ?? null,
+                previousAsOf: previous.asOf,
+              },
+              { tadoCalls: previous.tadoCalls + 1, active },
+            );
+          },
+          { write: true },
+        ),
+    );
+
+    server.registerTool(
+      'boost_heating',
+      {
+        title: 'Boost heating',
+        description:
+          'Boost every room in the home to full heat for 30 minutes; tado X has no single-room ' +
+          'boost. Ask the user before calling. resume_schedule without roomId ends it early. ' +
+          'Costs one or two tado API calls.',
+        inputSchema: { homeId: homeIdInput },
+        annotations: WRITE,
+      },
+      ({ homeId }) =>
+        runTool(
+          context,
+          'boost_heating',
+          async () => {
+            const home = resolveHome(context, homeId);
+            const previous = await before(context, home);
+            await context.tado.send('POST', 'hops', `homes/${id(home.id)}/quickActions/boost`);
+            forgetRooms(context, home);
+            return jsonResult(
+              {
+                homeId: home.id,
+                boosted: true,
+                minutes: 30,
+                previous: previous.rooms,
+                previousAsOf: previous.asOf,
+                undo: 'resume_schedule without roomId ends the boost.',
+              },
+              { tadoCalls: previous.tadoCalls + 1 },
+            );
+          },
+          { write: true },
+        ),
+    );
+
+    server.registerTool(
+      'turn_off_heating',
+      {
+        title: 'Turn off all heating',
+        description:
+          'Turn the heating off in every room of the home until resumed (it does not end by ' +
+          'itself). Ask the user before calling. resume_schedule without roomId turns it back ' +
+          'on. Returns the rooms as they were before. Costs one or two tado API calls.',
+        inputSchema: { homeId: homeIdInput },
+        annotations: WRITE_DESTRUCTIVE,
+      },
+      ({ homeId }) =>
+        runTool(
+          context,
+          'turn_off_heating',
+          async () => {
+            const home = resolveHome(context, homeId);
+            const previous = await before(context, home);
+            await context.tado.send('POST', 'hops', `homes/${id(home.id)}/quickActions/allOff`);
+            forgetRooms(context, home);
+            return jsonResult(
+              {
+                homeId: home.id,
+                allOff: true,
+                previous: previous.rooms,
+                previousAsOf: previous.asOf,
+                undo: 'resume_schedule without roomId turns heating back on.',
+              },
+              { tadoCalls: previous.tadoCalls + 1 },
+            );
+          },
+          { write: true },
+        ),
+    );
+  },
+};

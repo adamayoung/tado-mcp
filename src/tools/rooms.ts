@@ -144,7 +144,7 @@ function termination(raw: z.infer<typeof Termination>) {
   };
 }
 
-function roomState(room: Room) {
+export function roomState(room: Room) {
   const manual = termination(room.manualControlTermination);
   const boost = termination(room.boostMode);
   const sensors = room.sensorDataPoints;
@@ -172,7 +172,7 @@ function roomState(room: Room) {
 }
 
 /** Every room's live state in one hops call, shared by all rooms. */
-function loadRooms(context: ToolContext, homeId: number) {
+export function loadRooms(context: ToolContext, homeId: number) {
   return cached(context, 'roomState', `rooms:${homeId}`, async () =>
     parse(RoomsResponse, await context.tado.get('hops', `homes/${id(homeId)}/rooms`)),
   );

@@ -4,8 +4,8 @@ An [MCP](https://modelcontextprotocol.io) server for [tado°](https://www.tado.c
 smart heating: homes, rooms, temperatures, schedules and more. It speaks the Streamable HTTP
 transport on a single URL, `/mcp`, and stores no credentials.
 
-> Status: phase 1. Sign-in, hosting and the first tools are in place; the read tools (room state,
-> schedules, history, weather, presence, hot water) come next, then write tools.
+> Status: phase 3. Read tools are live; write tools are being added. Writes return the previous
+> state so they're easy to undo, and a manual setting ends at the next schedule change by default.
 
 ## Tools
 
@@ -22,6 +22,16 @@ transport on a single URL, `/mcp`, and stores no credentials.
 | `get_air_comfort`     | Air freshness, last open window, and each room's temperature/humidity comfort.                       |
 | `get_hot_water_state` | Hot water on or off, schedule/boost/manual, setpoint and next change.                                |
 | `get_api_usage`       | The account's daily tado API quota: limit, calls left, when it refills.                              |
+
+Write tools (they change your heating; MCP clients ask before calling them):
+
+| Tool                   | What it does                                                                                           |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| `set_room_temperature` | Set one room to a temperature or off, until the next schedule change, for N minutes, or until resumed. |
+| `resume_schedule`      | End manual control and boost in one room, or every room.                                               |
+| `set_open_window`      | Turn a room's open window mode on (after tado detects one) or off.                                     |
+| `boost_heating`        | Boost every room for 30 minutes (tado X has no per-room boost).                                        |
+| `turn_off_heating`     | Turn every room off until resumed.                                                                     |
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling
