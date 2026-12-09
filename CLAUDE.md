@@ -60,7 +60,8 @@ Node 22 and 24, and builds and starts the Docker image. `deploy.yml` (owned sepa
 - tado X uses two hosts: `hops.tado.com/homes/{id}/...` (rooms, roomsAndDevices, schedules,
   manualControl, quickActions, airComfort, programmer/domesticHotWater) and
   `my.tado.com/api/v2/` (`/me`, `/homes/{id}` with `generation: LINE_X`, state, presenceLock,
-  weather, mobileDevices, `zones/{room}/dayReport`). Community reference:
+  weather, mobileDevices, `zones/{room}/dayReport`), plus `minder.tado.com/v1/homes/{id}/runningTimes`
+  for heating time. Community reference:
   `github.com/HeeroML/ha-tado-x` `docs/API.md`.
 
 ## Layout
@@ -75,7 +76,10 @@ src/oauth/            sealer.ts, provider.ts (TadoOAuthProvider), router.ts (SDK
 src/tado/             auth.ts (device code, refresh), api.ts (TadoApi), quota.ts, cache.ts
                       (TadoCache, lifetimes per CacheKind), session.ts, errors.ts, urls.ts
 src/mcp/              context.ts (ToolContext), server.ts (instructions; rate limits + audit wrapper)
-src/tools/            index.ts, homes.ts (list_homes), usage.ts (get_api_usage), result.ts,
+src/tools/            index.ts, homes.ts (list_homes), usage.ts (get_api_usage), history.ts
+                      (get_room_history, get_heating_time), weather.ts (get_weather,
+                      get_air_comfort), presence.ts (get_presence), hotWater.ts
+                      (get_hot_water_state), dates.ts, result.ts,
                       shared.ts (homeIdInput, roomIdInput, resolveHome, cached, freshness)
 test/                 mirrors src; test/fakeTado.ts fakes login, my and hops over fetch
                       (data from state.fixtures); test/tools/harness.ts connects an MCP client
