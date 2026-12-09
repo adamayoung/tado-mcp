@@ -68,6 +68,8 @@ export async function runTool(
           );
         }
         case 'invalid':
+          // Our own messages (e.g. "pass homeId"), never tado's text.
+          return errorResult(error.message, 'invalid');
         case 'upstream':
           break;
       }
