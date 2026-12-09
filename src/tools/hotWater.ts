@@ -4,6 +4,9 @@ import { isTadoError } from '../tado/errors.js';
 import { jsonResult, READ_ONLY, runTool } from './result.js';
 import { cached, freshness, homeIdInput, resolveHome } from './shared.js';
 import type { ToolModule } from './types.js';
+import type { ToolContext } from '../mcp/context.js';
+import type { Cached } from '../tado/cache.js';
+import type { Home } from '../tado/session.js';
 
 /** A temperature as tado sends it in different places: a number, `{value}` or `{celsius}`. */
 const Temperature = z.union([
@@ -39,10 +42,10 @@ const HotWaterStateResponse = z.object({
     .nullish()
     .catch(undefined),
 });
-type HotWaterState = z.infer<typeof HotWaterStateResponse>;
+export type HotWaterState = z.infer<typeof HotWaterStateResponse>;
 
 /** null: the home has no hot water controlled by tado (hops answers 404). */
-type Loaded = HotWaterState | null;
+export type Loaded = HotWaterState | null;
 
 /** Hot water: on or off, why (schedule, boost, manual), and when that changes. */
 export const hotWaterTools: ToolModule = {
@@ -63,21 +66,7 @@ export const hotWaterTools: ToolModule = {
       ({ homeId }) =>
         runTool(context, 'get_hot_water_state', async () => {
           const home = resolveHome(context, homeId);
-          const result = await cached<Loaded>(context, 'hotWater', `dhw:${home.id}`, async () => {
-            try {
-              return parse(
-                HotWaterStateResponse,
-                await context.tado.get(
-                  'hops',
-                  `homes/${id(home.id)}/programmer/domesticHotWater/state`,
-                ),
-              );
-            } catch (error) {
-              // Remember "no hot water" so asking again costs nothing.
-              if (isTadoError(error, 'not_found')) return null;
-              throw error;
-            }
-          });
+          const result = await loadHotWater(context, home);
           const details = { tadoCalls: result.fromCache ? 0 : 1, stale: result.stale };
           const value = result.value;
           if (value === null) {
@@ -91,30 +80,11 @@ export const hotWaterTools: ToolModule = {
               { ...details, available: false },
             );
           }
-          const next = value.nextStateChange;
-          const nextChange =
-            typeof next === 'string'
-              ? { at: next }
-              : next?.at === undefined
-                ? null
-                : { at: next.at, ...(next.state === undefined ? {} : { state: next.state }) };
           return jsonResult(
             {
               homeId: home.id,
               available: true,
-              ...describe(value.state),
-              tadoState: value.state,
-              setpointCelsius: value.setpoint ?? null,
-              ...(value.setpointConstraints?.min === undefined &&
-              value.setpointConstraints?.max === undefined
-                ? {}
-                : {
-                    setpointRangeCelsius: {
-                      min: value.setpointConstraints.min ?? null,
-                      max: value.setpointConstraints.max ?? null,
-                    },
-                  }),
-              nextChange,
+              ...summarise(value),
               ...freshness(result),
             },
             { ...details, available: true },
@@ -123,6 +93,51 @@ export const hotWaterTools: ToolModule = {
     );
   },
 };
+
+/**
+ * The home's hot water state through the cache (`dhw:{homeId}`, kind hotWater); `null` when tado
+ * doesn't control hot water there. Shared with the write tools, which report it as the previous
+ * state.
+ */
+export function loadHotWater(context: ToolContext, home: Home): Promise<Cached<Loaded>> {
+  return cached<Loaded>(context, 'hotWater', `dhw:${home.id}`, async () => {
+    try {
+      return parse(
+        HotWaterStateResponse,
+        await context.tado.get('hops', `homes/${id(home.id)}/programmer/domesticHotWater/state`),
+      );
+    } catch (error) {
+      // Remember "no hot water" so asking again costs nothing.
+      if (isTadoError(error, 'not_found')) return null;
+      throw error;
+    }
+  });
+}
+
+/** What a hot water state means, as the tools report it. */
+export function summarise(value: HotWaterState): Record<string, unknown> {
+  const next = value.nextStateChange;
+  const nextChange =
+    typeof next === 'string'
+      ? { at: next }
+      : next?.at === undefined
+        ? null
+        : { at: next.at, ...(next.state === undefined ? {} : { state: next.state }) };
+  return {
+    ...describe(value.state),
+    tadoState: value.state,
+    setpointCelsius: value.setpoint ?? null,
+    ...(value.setpointConstraints?.min === undefined && value.setpointConstraints?.max === undefined
+      ? {}
+      : {
+          setpointRangeCelsius: {
+            min: value.setpointConstraints.min ?? null,
+            max: value.setpointConstraints.max ?? null,
+          },
+        }),
+    nextChange,
+  };
+}
 
 /**
  * tado's state names, read as on/off and a reason. Sources list SCHEDULE_ON, SCHEDULE_OFF,
