@@ -1,0 +1,349 @@
+import { z } from 'zod';
+import type { ToolContext } from '../mcp/context.js';
+import { id } from '../tado/api.js';
+import { TadoError } from '../tado/errors.js';
+import { jsonResult, READ_ONLY, runTool } from './result.js';
+import { cached, freshness, homeIdInput, resolveHome, roomIdInput } from './shared.js';
+import type { ToolModule } from './types.js';
+
+// tado's answers, parsed leniently: tado adds fields freely, and some are null when a feature is
+// off. Only what the tools return is read.
+
+const text = z.string().max(200);
+const nullableNumber = z.number().nullable().optional();
+
+const Termination = z
+  .object({
+    type: text.nullable().optional(),
+    remainingTimeInSeconds: nullableNumber,
+    projectedExpiry: text.nullable().optional(),
+    durationInSeconds: nullableNumber,
+  })
+  .nullable()
+  .optional();
+
+const Setting = z
+  .object({
+    power: text.nullable().optional(),
+    temperature: z.object({ value: nullableNumber }).nullable().optional(),
+  })
+  .nullable()
+  .optional();
+
+const Device = z.object({
+  serialNumber: text.optional(),
+  type: text.optional(),
+  connection: z.object({ state: text.nullable().optional() }).nullable().optional(),
+  batteryState: text.nullable().optional(),
+  mountingState: text.nullable().optional(),
+  childLockEnabled: z.boolean().nullable().optional(),
+});
+type Device = z.infer<typeof Device>;
+
+const RoomsAndDevicesResponse = z.object({
+  rooms: z
+    .array(
+      z.object({
+        roomId: z.number().int(),
+        roomName: text.optional(),
+        deviceManualControlTermination: Termination,
+        devices: z.array(Device).max(50).optional(),
+      }),
+    )
+    .max(100),
+  otherDevices: z.array(Device).max(50).optional(),
+});
+
+const Room = z.object({
+  id: z.number().int(),
+  name: text.optional(),
+  sensorDataPoints: z
+    .object({
+      insideTemperature: z.object({ value: nullableNumber }).nullable().optional(),
+      humidity: z.object({ percentage: nullableNumber }).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+  setting: Setting,
+  manualControlTermination: Termination,
+  boostMode: Termination,
+  heatingPower: z.object({ percentage: nullableNumber }).nullable().optional(),
+  connection: z.object({ state: text.nullable().optional() }).nullable().optional(),
+  openWindow: z
+    .object({ activated: z.boolean().nullable().optional(), expiryInSeconds: nullableNumber })
+    .nullable()
+    .optional(),
+  nextScheduleChange: z
+    .object({ start: text.nullable().optional(), setting: Setting })
+    .nullable()
+    .optional(),
+  nextTimeBlock: z.object({ start: text.nullable().optional() }).nullable().optional(),
+});
+type Room = z.infer<typeof Room>;
+const RoomsResponse = z.array(Room).max(100);
+
+const ScheduleResponse = z.object({
+  // Shape not confirmed by any source; only a string `name` is used.
+  room: z.unknown().optional(),
+  schedule: z
+    .array(
+      z.object({
+        dayType: text,
+        start: text,
+        end: text,
+        setting: Setting,
+      }),
+    )
+    .max(500),
+});
+
+function parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) throw new TadoError('upstream', 'Unexpected answer from tado');
+  return parsed.data;
+}
+
+/** tado X device type codes, in words. Unknown codes pass through. */
+const DEVICE_TYPES: Record<string, string> = {
+  IB02: 'Bridge X',
+  VA04: 'Radiator Valve X',
+  SU04: 'Temperature Sensor X',
+  TR04: 'Wireless Receiver X',
+  RU04: 'Smart Thermostat X',
+};
+
+function device(raw: Device) {
+  const type = raw.type ?? 'unknown';
+  return {
+    type,
+    model: DEVICE_TYPES[type] ?? type,
+    connected: raw.connection?.state === 'CONNECTED',
+    ...(raw.batteryState == null ? {} : { battery: raw.batteryState }),
+    ...(raw.mountingState == null ? {} : { mounting: raw.mountingState }),
+    ...(raw.childLockEnabled == null ? {} : { childLock: raw.childLockEnabled }),
+  };
+}
+
+function setting(raw: z.infer<typeof Setting>) {
+  if (raw == null) return null;
+  const power = raw.power ?? 'UNKNOWN';
+  return {
+    power,
+    targetCelsius: power === 'OFF' ? null : (raw.temperature?.value ?? null),
+  };
+}
+
+function termination(raw: z.infer<typeof Termination>) {
+  if (raw == null) return null;
+  return {
+    endsWhen: raw.type ?? 'UNKNOWN',
+    ...(raw.remainingTimeInSeconds == null
+      ? {}
+      : { remainingMinutes: Math.ceil(raw.remainingTimeInSeconds / 60) }),
+    ...(raw.projectedExpiry == null ? {} : { endsAt: raw.projectedExpiry }),
+  };
+}
+
+function roomState(room: Room) {
+  const manual = termination(room.manualControlTermination);
+  const boost = termination(room.boostMode);
+  const sensors = room.sensorDataPoints;
+  return {
+    roomId: room.id,
+    name: room.name ?? null,
+    currentCelsius: sensors?.insideTemperature?.value ?? null,
+    humidityPercent: sensors?.humidity?.percentage ?? null,
+    setting: setting(room.setting),
+    heatingPowerPercent: room.heatingPower?.percentage ?? null,
+    mode: boost !== null ? 'boost' : manual !== null ? 'manual' : 'schedule',
+    ...(manual === null ? {} : { manualControl: manual }),
+    ...(boost === null ? {} : { boost }),
+    openWindow: room.openWindow?.activated === true,
+    connected: room.connection?.state === 'CONNECTED',
+    ...(room.nextScheduleChange?.start == null
+      ? {}
+      : {
+          nextScheduleChange: {
+            at: room.nextScheduleChange.start,
+            setting: setting(room.nextScheduleChange.setting),
+          },
+        }),
+  };
+}
+
+/** Every room's live state in one hops call, shared by all rooms. */
+function loadRooms(context: ToolContext, homeId: number) {
+  return cached(context, 'roomState', `rooms:${homeId}`, async () =>
+    parse(RoomsResponse, await context.tado.get('hops', `homes/${id(homeId)}/rooms`)),
+  );
+}
+
+function roomName(room: unknown): string | null {
+  if (typeof room !== 'object' || room === null || !('name' in room)) return null;
+  const { name } = room;
+  return typeof name === 'string' ? name.slice(0, 200) : null;
+}
+
+const DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
+
+/** Rooms, their devices, live state and weekly schedules. */
+export const roomTools: ToolModule = {
+  name: 'rooms',
+  register(server, context) {
+    server.registerTool(
+      'list_rooms',
+      {
+        title: 'List rooms',
+        description:
+          'List the rooms in a home, each with a roomId for the other tools, its name and its ' +
+          'devices (model, connected or not, battery state), plus devices not in a room such ' +
+          'as the bridge. Cached for hours, so usually costs no tado API calls. For live ' +
+          'temperatures use get_room_state.',
+        inputSchema: { homeId: homeIdInput },
+        annotations: READ_ONLY,
+      },
+      ({ homeId }) =>
+        runTool(context, 'list_rooms', async () => {
+          const home = resolveHome(context, homeId);
+          const result = await cached(context, 'topology', `roomsAndDevices:${home.id}`, async () =>
+            parse(
+              RoomsAndDevicesResponse,
+              await context.tado.get('hops', `homes/${id(home.id)}/roomsAndDevices`),
+            ),
+          );
+          const rooms = result.value.rooms.map((room) => {
+            const defaultEnd = termination(room.deviceManualControlTermination);
+            return {
+              roomId: room.roomId,
+              name: room.roomName ?? null,
+              devices: (room.devices ?? []).map(device),
+              ...(defaultEnd === null
+                ? {}
+                : {
+                    manualControlDefault: {
+                      endsWhen: defaultEnd.endsWhen,
+                      ...(room.deviceManualControlTermination?.durationInSeconds == null
+                        ? {}
+                        : {
+                            durationMinutes: Math.round(
+                              room.deviceManualControlTermination.durationInSeconds / 60,
+                            ),
+                          }),
+                    },
+                  }),
+            };
+          });
+          const otherDevices = (result.value.otherDevices ?? []).map(device);
+          const attention = [...rooms.flatMap((room) => room.devices), ...otherDevices].filter(
+            (d) => !d.connected || (d.battery !== undefined && d.battery !== 'NORMAL'),
+          ).length;
+          return jsonResult(
+            {
+              homeId: home.id,
+              rooms,
+              otherDevices,
+              devicesNeedingAttention: attention,
+              ...freshness(result),
+            },
+            {
+              rooms: rooms.length,
+              tadoCalls: result.fromCache ? 0 : 1,
+            },
+          );
+        }),
+    );
+
+    server.registerTool(
+      'get_room_state',
+      {
+        title: 'Get room state',
+        description:
+          'Live state of every room in a home, or of one room: current temperature (°C), ' +
+          'humidity (%), target setting, heating power (%), whether it follows the schedule or ' +
+          'a manual override or boost (and when that ends), open window, connection and the ' +
+          'next schedule change. One tado call covers all rooms and is cached for a few ' +
+          'minutes, so ask for all rooms rather than one at a time.',
+        inputSchema: {
+          homeId: homeIdInput,
+          roomId: roomIdInput.optional().describe('Only this room. Leave out for every room.'),
+        },
+        annotations: READ_ONLY,
+      },
+      ({ homeId, roomId }) =>
+        runTool(context, 'get_room_state', async () => {
+          const home = resolveHome(context, homeId);
+          const result = await loadRooms(context, home.id);
+          const rooms =
+            roomId === undefined ? result.value : result.value.filter((room) => room.id === roomId);
+          if (rooms.length === 0 && roomId !== undefined) {
+            throw new TadoError('not_found', 'No such room');
+          }
+          return jsonResult(
+            { homeId: home.id, rooms: rooms.map(roomState), ...freshness(result) },
+            {
+              rooms: rooms.length,
+              oneRoom: roomId !== undefined,
+              tadoCalls: result.fromCache ? 0 : 1,
+            },
+          );
+        }),
+    );
+
+    server.registerTool(
+      'get_schedule',
+      {
+        title: 'Get room schedule',
+        description:
+          "One room's weekly heating schedule: for each day, the time blocks (HH:MM, end up to " +
+          '24:00, in the home time zone) with power and target temperature (°C). Cached for ' +
+          'hours; costs at most one tado call.',
+        inputSchema: { homeId: homeIdInput, roomId: roomIdInput },
+        annotations: READ_ONLY,
+      },
+      ({ homeId, roomId }) =>
+        runTool(context, 'get_schedule', async () => {
+          const home = resolveHome(context, homeId);
+          const result = await cached(
+            context,
+            'schedule',
+            `schedule:${home.id}:${roomId}`,
+            async () =>
+              parse(
+                ScheduleResponse,
+                await context.tado.get('hops', `homes/${id(home.id)}/rooms/${id(roomId)}/schedule`),
+              ),
+          );
+          const byDay = new Map<string, { start: string; end: string; setting: unknown }[]>();
+          for (const block of result.value.schedule) {
+            const blocks = byDay.get(block.dayType) ?? [];
+            blocks.push({ start: block.start, end: block.end, setting: setting(block.setting) });
+            byDay.set(block.dayType, blocks);
+          }
+          const order = (day: string) => {
+            const index = DAYS.indexOf(day);
+            return index === -1 ? DAYS.length : index;
+          };
+          const days = [...byDay.entries()]
+            .sort(([a], [b]) => order(a) - order(b))
+            .map(([day, blocks]) => ({
+              day,
+              blocks: blocks.sort((a, b) => a.start.localeCompare(b.start)),
+            }));
+          return jsonResult(
+            {
+              homeId: home.id,
+              roomId,
+              name: roomName(result.value.room),
+              timeZone: home.timeZone,
+              days,
+              ...freshness(result),
+            },
+            {
+              blocks: result.value.schedule.length,
+              tadoCalls: result.fromCache ? 0 : 1,
+            },
+          );
+        }),
+    );
+  },
+};
