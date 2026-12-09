@@ -119,6 +119,12 @@ function clamp(raw: { from: string; to: string }, day: Span): Span | undefined {
   return Number.isFinite(from) && Number.isFinite(to) && to > from ? { from, to } : undefined;
 }
 
+/**
+ * tado ends a day's blocks at 23:59 and starts the next day's at 23:59. Listed setpoints and
+ * events skip a block that starts in the day's last minute; it shows as 24:00 anyway.
+ */
+const inLastMinute = (span: Span, day: Span) => span.from >= day.to - 60_000;
+
 function stats(values: number[]) {
   if (values.length === 0) return null;
   const sum = values.reduce((total, value) => total + value, 0);
@@ -210,7 +216,7 @@ export function summariseDay(report: DayReport, date: string, timeZone: string) 
     [];
   for (const raw of report.settings?.dataIntervals ?? []) {
     const span = clamp(raw, day);
-    if (span === undefined) continue;
+    if (span === undefined || inLastMinute(span, day)) continue;
     const last = setpoints.at(-1);
     if (
       last !== undefined &&
@@ -229,7 +235,9 @@ export function summariseDay(report: DayReport, date: string, timeZone: string) 
   for (const raw of report.stripes?.dataIntervals ?? []) {
     const type = raw.value?.stripeType;
     const span = clamp(raw, day);
-    if (span === undefined || type === undefined || type === 'HOME') continue;
+    if (span === undefined || type === undefined || type === 'HOME' || inLastMinute(span, day)) {
+      continue;
+    }
     events.push({ ...span, type });
   }
   let disconnectedMs = 0;
