@@ -1,0 +1,129 @@
+# tado X API notes
+
+What this server relies on from tado's (unofficial, undocumented) API, and what live tests taught
+us. tado publishes no API reference; the best community sources are
+[`HeeroML/ha-tado-x` `docs/API.md`](https://github.com/HeeroML/ha-tado-x) and
+[`banter240/tado_hijack`](https://github.com/banter240/tado_hijack)
+(`docs/tadox_api_collection.json`). Anything marked **verified** was confirmed against a real tado
+X home; anything else comes from those sources and the tests' fixtures follow them.
+
+## Hosts
+
+Every base URL lives in `src/tado/urls.ts`. `TadoApi` only calls these, over HTTPS, with
+`redirect: 'error'`, and checks each built URL stays under its base.
+
+| Host                             | `TadoApi` host | What for                                                                         |
+| -------------------------------- | -------------- | -------------------------------------------------------------------------------- |
+| `https://login.tado.com/oauth2/` | (`auth.ts`)    | Device-code sign-in and token refresh                                            |
+| `https://my.tado.com/api/v2/`    | `my`           | `/me`, home details, presence, weather, phones, day reports (shared with v3+)    |
+| `https://hops.tado.com/`         | `hops`         | tado X only: rooms, devices, schedules, manual control, quick actions, hot water |
+| `https://minder.tado.com/v1/`    | `minder`       | Heating running times per day                                                    |
+
+A home is tado X when `my` `homes/{id}` answers `generation: "LINE_X"`. Sign-in keeps only those
+homes (at most 10 are checked, one call each).
+
+## Sign-in and tokens
+
+- Since March 2025 tado only supports the **device-code grant**: `POST device_authorize`
+  (`client_id`, `scope=offline_access`) then poll `POST token` with
+  `grant_type=urn:ietf:params:oauth:grant-type:device_code`. The answers `authorization_pending`,
+  `slow_down`, `access_denied` and `expired_token` follow RFC 8628.
+- The client id is tado's public one (no secret), in `urls.ts`, overridable with
+  `TADO_CLIENT_ID`.
+- Access tokens last about 10 minutes (`expires_in` ~599).
+- **Refresh tokens rotate**: using one revokes it and returns a new one. They last up to 30 days.
+  Spending one twice (two racing refreshes) signs the user out. See
+  [architecture.md](architecture.md#the-rotation-mirror) for how the server copes.
+
+## Quota
+
+- Per **account**, per day: 100 calls on a standard account, 20,000 with a tado subscription
+  (Auto-Assist). Every app on the account (tado's own app, Home Assistant, HomeKit bridges, this
+  server) shares it.
+- Every response carries `ratelimit-policy: "perday";q=<limit>;w=86400` and
+  `ratelimit: "perday";r=<remaining>[;t=<seconds to refill>]`. `QuotaTracker` (`src/tado/quota.ts`)
+  reads them; `r=0` or a 429 blocks further calls until the refill.
+- Cache lifetimes (`LIFETIMES`, `src/tado/cache.ts`) have one value for each quota. A daily limit
+  of 20,000 or more counts as a subscription.
+
+## Endpoints used
+
+`{home}` and `{room}` are numeric ids, validated with `id()` before they go into a path. hops room
+ids are the `roomId` every tool uses; my.tado.com `zones/{room}` and minder `zones[].id` use the
+same numbers (**verified**).
+
+### Reads
+
+| Endpoint                                                       | Tool(s)                                | Cache kind                      |
+| -------------------------------------------------------------- | -------------------------------------- | ------------------------------- |
+| `my` `GET me`                                                  | sign-in                                | none                            |
+| `my` `GET homes/{home}`                                        | sign-in                                | none                            |
+| `hops` `GET homes/{home}/roomsAndDevices`                      | `list_rooms`                           | `topology`                      |
+| `hops` `GET homes/{home}/rooms`                                | `get_room_state`, write "before"       | `roomState`                     |
+| `hops` `GET homes/{home}/rooms/{room}/schedule`                | `get_schedule`, `set_schedule`         | `schedule`                      |
+| `my` `GET homes/{home}/zones/{room}/dayReport?date=`           | `get_room_history`                     | `dayReportRecent` / `Past`      |
+| `minder` `GET homes/{home}/runningTimes?from=&to=`             | `get_heating_time` (**verified**)      | `heatingTime` / `dayReportPast` |
+| `my` `GET homes/{home}/weather`                                | `get_weather`                          | `weather`                       |
+| `hops` `GET homes/{home}/airComfort`                           | `get_air_comfort`                      | `airComfort`                    |
+| `my` `GET homes/{home}/state`                                  | `get_presence`, `set_presence`         | `presence`                      |
+| `my` `GET homes/{home}/mobileDevices`                          | `get_presence`                         | `phones`                        |
+| `hops` `GET homes/{home}/programmer/domesticHotWater/state`    | `get_hot_water_state`, `set_hot_water` | `hotWater`                      |
+| `hops` `GET homes/{home}/programmer/domesticHotWater/schedule` | `get_hot_water_schedule`               | `schedule`                      |
+
+### Writes
+
+"Verified" means a live test on a real tado X home confirmed the call does what the tool says.
+The others follow the community sources; confirm them the first time they're used for real and
+update this table.
+
+| Endpoint                                                                          | Tool                                        | Verified |
+| --------------------------------------------------------------------------------- | ------------------------------------------- | -------- |
+| `hops` `POST homes/{home}/rooms/{room}/manualControl`                             | `set_room_temperature`                      | yes      |
+| `hops` `DELETE homes/{home}/rooms/{room}/manualControl`                           | `resume_schedule` (one room)                | yes      |
+| `hops` `POST homes/{home}/quickActions/resumeSchedule`                            | `resume_schedule` (all rooms)               | no       |
+| `hops` `POST` / `DELETE homes/{home}/rooms/{room}/openWindow`                     | `set_open_window`                           | no       |
+| `hops` `POST homes/{home}/quickActions/boost`                                     | `boost_heating`                             | no       |
+| `hops` `POST homes/{home}/quickActions/allOff`                                    | `turn_off_heating`                          | no       |
+| `hops` `POST homes/{home}/rooms/{room}/schedule`                                  | `set_schedule`                              | yes      |
+| `my` `PUT homes/{home}/presenceLock` `{homePresence}` / `DELETE`                  | `set_presence`                              | no       |
+| `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`       | `set_hot_water` boost                       | yes      |
+| `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`             | `set_hot_water` stop_boost, resume_schedule | yes      |
+| `hops` `POST homes/{home}/programmer/domesticHotWater/manualControl` `{setpoint}` | `set_hot_water` setpoint                    | no       |
+
+Body shapes:
+
+- **manualControl**: `{ setting: { power: 'ON', isBoost: false, temperature: { value } } |
+{ power: 'OFF' }, termination: { type: 'NEXT_TIME_BLOCK' | 'TIMER' | 'MANUAL',
+durationInSeconds? } }`. `TIMER` with `durationInSeconds` and `DELETE manualControl` were
+  verified.
+- **schedule**: `{ dayType, daySchedule: [{ dayType, start: 'HH:MM', end: 'HH:MM' | '24:00',
+setting }] }`, one whole day per call. Writing back an unchanged day leaves it unchanged
+  (verified).
+
+## Quirks found in live tests
+
+- **Day reports start before midnight.** `dayReport` for a date begins around 23:45 the previous
+  local day and ends at 23:59:59.999. `summariseDay` (`src/tools/history.ts`) trims every series
+  to the requested local day and reports the last minute as `24:00`. tado also ends a day's
+  setpoint blocks at 23:59 and starts the next day's at 23:59; that last-minute block is dropped.
+- **Schedules end at `24:00`.** Room and hot water schedules use `HH:MM` with `24:00` for the end
+  of the day. `set_schedule` requires 00:00 to 24:00 with no gaps and rounds to 0.1 °C. If tado
+  ever stored finer temperatures, writing `previousBlocks` back would be refused (none seen yet).
+- **Hot water boost OFF is a trap.** `POST domesticHotWater/boost {"boost":"OFF"}` leaves a manual
+  OFF with no end, not the schedule. `stop_boost` posts `resumeSchedule` instead (verified: state
+  returns to `SCHEDULE_OFF` with a next change).
+- **No hot water history or relay signal.** tado X documents no hot water history (minder
+  `runningTimes` is rooms only) and no live call-for-heat or receiver relay state. The hot water
+  state is only schedule / boost / manual and the setpoint. `get_hot_water_schedule` is the plan,
+  not a record of when the water heated.
+- **Hot water shapes vary.** Community sources disagree on `domesticHotWater/state`
+  (`nextStateChange` as a string or an object), so everything but `state` is parsed leniently.
+  A 404 means the home has no tado-controlled hot water; tools say so instead of failing.
+- **No per-room boost on tado X.** `quickActions/boost` boosts every room for 30 minutes.
+- **Open window mode** can only be turned on after tado has detected an open window in the room;
+  otherwise tado refuses (mapped to an `invalid` result).
+- **Presence auto needs a subscription.** `presenceLocked` is absent from `homes/{home}/state`
+  without Auto-Assist, and `DELETE presenceLock` may be refused.
+- **Bulk where possible.** `hops rooms` returns every room's live state in one call;
+  `runningTimes` covers up to 31 days and all rooms in one call. `dayReport` is one call per room
+  per day, so it is the most expensive read.

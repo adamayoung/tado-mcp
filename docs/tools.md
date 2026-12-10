@@ -1,0 +1,59 @@
+# Tool catalogue
+
+Every tool, what it costs in tado calls, how it's cached and how to undo a write. The README has
+the short user-facing tables; this is the developer reference. Endpoints are in
+[tado-api.md](tado-api.md).
+
+All tools take an optional `homeId` (from `list_homes`; can be left out when the account has one
+home). Room tools take a `roomId` from `list_rooms` or `get_room_state`. Every answer built from
+tado data carries `asOf`, plus `stale: true` when the quota ran out and a cached answer was served.
+
+## Read tools (`READ_ONLY`)
+
+| Tool                     | Module                | tado calls                       | Cache kind (standard / subscription)                              |
+| ------------------------ | --------------------- | -------------------------------- | ----------------------------------------------------------------- |
+| `list_homes`             | `homes.ts`            | 0 (homes are in the token)       | none                                                              |
+| `list_rooms`             | `rooms.ts`            | 0–1                              | `topology` 24 h / 6 h                                             |
+| `get_room_state`         | `rooms.ts`            | 0–1 for all rooms                | `roomState` 15 min / 2 min                                        |
+| `get_schedule`           | `rooms.ts`            | 0–1 per room                     | `schedule` 24 h / 6 h                                             |
+| `get_room_history`       | `history.ts`          | 0–1 per room per day             | `dayReportRecent` 30 / 15 min; `dayReportPast` 30 days            |
+| `get_heating_time`       | `history.ts`          | 0–1 for up to 31 days, all rooms | `heatingTime` 60 / 15 min; `dayReportPast` when the range is past |
+| `get_weather`            | `weather.ts`          | 0–1                              | `weather` 60 / 15 min                                             |
+| `get_air_comfort`        | `weather.ts`          | 0–1                              | `airComfort` 60 / 15 min                                          |
+| `get_presence`           | `presence.ts`         | 0–2 (1 without `includePhones`)  | `presence` 15 / 2 min; `phones` 60 / 15 min                       |
+| `get_hot_water_state`    | `hotWater.ts`         | 0–1                              | `hotWater` 15 / 2 min                                             |
+| `get_hot_water_schedule` | `hotWaterSchedule.ts` | 0–1                              | `schedule` 24 h / 6 h                                             |
+| `get_api_usage`          | `usage.ts`            | 0                                | reads `QuotaTracker`                                              |
+
+Notes:
+
+- `get_room_state` returns every room from one call; ask for all rooms rather than one at a time.
+- `get_room_history` trims tado's day report (which starts ~23:45 the day before) to the local day
+  and returns hourly temperature and humidity, heating periods, setpoints and events.
+- `get_hot_water_schedule` is the plan only. tado X has no hot water history or relay state.
+- `get_presence` reports phones as at home or not; never locations.
+
+## Write tools
+
+Every write: annotated `WRITE` or `WRITE_DESTRUCTIVE`, `runTool(..., { write: true })`, reads the
+"before" state through the cache (0–1 calls), sends exactly one write (never retried), `forget()`s
+the cache entries it changed, and returns the previous state plus how to undo it.
+
+| Tool                   | Annotation          | What it sends                                                                                                      | Undo                                |
+| ---------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------- |
+| `set_room_temperature` | `WRITE`             | manualControl; `until` next_schedule_change (default), timer + `durationMinutes`, or until_resumed; 5–30 °C or off | `resume_schedule` with the `roomId` |
+| `resume_schedule`      | `WRITE`             | DELETE manualControl (one room) or quickActions/resumeSchedule (all)                                               | set the `previous` rooms again      |
+| `set_open_window`      | `WRITE`             | openWindow POST (only after tado detected one) / DELETE                                                            | the opposite `active`               |
+| `boost_heating`        | `WRITE`             | quickActions/boost: every room, 30 min (no per-room boost on tado X)                                               | `resume_schedule` without `roomId`  |
+| `turn_off_heating`     | `WRITE_DESTRUCTIVE` | quickActions/allOff, until resumed                                                                                 | `resume_schedule` without `roomId`  |
+| `set_schedule`         | `WRITE_DESTRUCTIVE` | one whole day of one room, 00:00–24:00, 1–20 blocks, 0.1 °C steps                                                  | call again with `previousBlocks`    |
+| `set_presence`         | `WRITE`             | presenceLock PUT HOME/AWAY, or DELETE for auto (needs Auto-Assist)                                                 | set the `previous` mode/presence    |
+| `set_hot_water`        | `WRITE`             | boost (60 min), stop_boost (= resumeSchedule), setpoint (manualControl), resume_schedule                           | the `undo` hint in the answer       |
+
+Audit `details` hold counts and flags only (`tadoCalls`, `allRooms`, `off`, `until`, `action`),
+never ids, temperatures or presence.
+
+## Adding a tool
+
+Use the `add-mcp-tool` skill (`.claude/skills/add-mcp-tool/SKILL.md`). Update this file, the
+README tables and, for a new endpoint, [tado-api.md](tado-api.md).
