@@ -2,7 +2,22 @@
 
 MCP server for tado X smart heating, served over the MCP Streamable HTTP transport. TypeScript,
 ESM, Node >= 22, official `@modelcontextprotocol/sdk`, Express 5, zod 4, vitest. Modelled on
-`adamayoung/smartmeter-mcp`. `README.md` has the user-facing docs; `docs/deploy.md` the Azure setup.
+`adamayoung/smartmeter-mcp` and `adamayoung/icloud-mcp` (same auth, deploy and tool patterns).
+Every tool is shipped and live: 12 read tools and 8 write tools.
+
+## Docs and skills
+
+| File                               | Read it when                                                      |
+| ---------------------------------- | ----------------------------------------------------------------- |
+| `README.md`                        | User-facing: tools, endpoints, connecting, configuration          |
+| `docs/architecture.md`             | Request flow, sign-in, tokens, rotation mirror, quota and caching |
+| `docs/tado-api.md`                 | tado hosts, endpoints per tool, what's verified live, quirks      |
+| `docs/tools.md`                    | Tool catalogue: tado calls, cache kinds, undo for each write      |
+| `docs/deploy.md`                   | Azure resources, deploys, secrets, custom domain, logs            |
+| `.claude/skills/add-mcp-tool`      | Adding or changing a tool (cache, quota, tests, docs)             |
+| `.claude/skills/live-test-tools`   | Testing tools against a real home after a deploy                  |
+| `.claude/skills/deploy-and-verify` | Following a merge through CI and Deploy to `/healthz`             |
+| `.claude/skills/azure-ops`         | setup.sh, passphrase, token key, redirect URIs, allow-list, logs  |
 
 ## Commands
 
@@ -40,7 +55,7 @@ Node 22 and 24, and builds and starts the Docker image. `deploy.yml` (owned sepa
      anywhere else (not in tool calls): the client would be left holding a dead token.
    - Server memory is limited to: used code ids (`UsedTokens`), `#refreshes`, the failed-auth
      limiter (per IP), the tool call limiter and `QuotaTracker` (per account hash), and the
-     device-poll throttle. Caches of tado data (phase 2) hold no tokens.
+     device-poll throttle. The tado data cache (`TadoCache`) holds no tokens.
    - The session reaches tools as `context.session` (`TadoSession`, redacted in JSON, inspect and
      string interpolation) and tado only through `context.tado`.
    - Never log headers, bodies, query strings, emails, tokens, device codes, temperatures or
@@ -59,42 +74,64 @@ Node 22 and 24, and builds and starts the Docker image. `deploy.yml` (owned sepa
 
 ## tado API
 
+Full notes, endpoint by endpoint, in `docs/tado-api.md`. In short:
+
 - Sign-in: `login.tado.com/oauth2/device_authorize` then `/token` (device-code grant, public
-  client id in `urls.ts`, scope `offline_access`). Access tokens last ~10 minutes.
-- tado X uses two hosts: `hops.tado.com/homes/{id}/...` (rooms, roomsAndDevices, schedules,
-  manualControl, quickActions, airComfort, programmer/domesticHotWater) and
-  `my.tado.com/api/v2/` (`/me`, `/homes/{id}` with `generation: LINE_X`, state, presenceLock,
-  weather, mobileDevices, `zones/{room}/dayReport`), plus `minder.tado.com/v1/homes/{id}/runningTimes`
-  for heating time. Community reference:
-  `github.com/HeeroML/ha-tado-x` `docs/API.md`.
+  client id in `urls.ts`, scope `offline_access`). Access tokens last ~10 minutes; refresh tokens
+  rotate (each use revokes the old one).
+- tado X uses `hops.tado.com/homes/{id}/...` (rooms, roomsAndDevices, schedules, manualControl,
+  quickActions, airComfort, programmer/domesticHotWater) and `my.tado.com/api/v2/` (`/me`,
+  `/homes/{id}` with `generation: LINE_X`, state, presenceLock, weather, mobileDevices,
+  `zones/{room}/dayReport`), plus `minder.tado.com/v1/homes/{id}/runningTimes` for heating time.
+  hops room ids, my `zones/{id}` and minder `zones[].id` are the same numbers.
+- Community references: `github.com/HeeroML/ha-tado-x` `docs/API.md`,
+  `github.com/banter240/tado_hijack` `docs/tadox_api_collection.json`.
+- Quirks found live (details in `docs/tado-api.md`): a day report starts ~23:45 the previous day
+  (trim to the local day); schedules end at `24:00`; hot water `boost OFF` leaves a manual OFF, so
+  `stop_boost` posts `resumeSchedule`; tado X has no hot water history or relay signal; there is
+  no per-room boost.
 
 ## Layout
 
 ```
 src/index.ts          entry: loadConfig, logger, listen, graceful shutdown
 src/config.ts         env vars, validated with zod (PUBLIC_URL, OAUTH_TOKEN_KEY, SIGNIN_PASSPHRASE required)
+src/version.ts        SERVER_NAME, SERVER_VERSION (/healthz adds GIT_SHA as revision)
 src/http/app.ts       Express: /healthz, POST /mcp, request log, wiring
+src/audit/audit.ts    one audit line per tool call and sign-in event; annotate() carries details
+src/util/logger.ts    JSON-lines logger (stdout -> AppServiceConsoleLogs)
 src/auth/             middleware.ts (bearer only), rateLimiter.ts, callLimiter.ts, allowList.ts
 src/oauth/            sealer.ts, provider.ts (TadoOAuthProvider), router.ts (SDK router + passphrase
                       and device-code sign-in), loginPage.ts, replay.ts
 src/tado/             auth.ts (device code, refresh), api.ts (TadoApi), quota.ts, cache.ts
                       (TadoCache, lifetimes per CacheKind), session.ts, errors.ts, urls.ts
 src/mcp/              context.ts (ToolContext), server.ts (instructions; rate limits + audit wrapper)
-src/tools/            index.ts, homes.ts (list_homes), usage.ts (get_api_usage), history.ts
-                      (get_room_history, get_heating_time), weather.ts (get_weather,
+src/tools/            index.ts (defaultToolModules), types.ts (ToolModule), result.ts (READ_ONLY,
+                      WRITE, WRITE_DESTRUCTIVE, jsonResult, runTool), shared.ts (homeIdInput,
+                      roomIdInput, resolveHome, cached, freshness, forget), dates.ts
+  reads               homes.ts (list_homes), rooms.ts (list_rooms, get_room_state, get_schedule),
+                      history.ts (get_room_history, get_heating_time), weather.ts (get_weather,
                       get_air_comfort), presence.ts (get_presence), hotWater.ts
                       (get_hot_water_state), hotWaterSchedule.ts (get_hot_water_schedule),
-                      presenceControl.ts (set_presence, set_hot_water), scheduleControl.ts
-                      (set_schedule), dates.ts, result.ts,
-                      shared.ts (homeIdInput, roomIdInput, resolveHome, cached, freshness)
-test/                 mirrors src; test/fakeTado.ts fakes login, my and hops over fetch
-                      (data from state.fixtures; writes
-                      land in state.writes and answer 204 unless a `"<METHOD> host path"` fixture says otherwise); test/tools/harness.ts connects an MCP client
+                      usage.ts (get_api_usage)
+  writes              heatingControl.ts (set_room_temperature, resume_schedule, set_open_window,
+                      boost_heating, turn_off_heating), scheduleControl.ts (set_schedule),
+                      presenceControl.ts (set_presence, set_hot_water)
+test/                 mirrors src; test/fakeTado.ts fakes login, my, hops and minder over fetch
+                      (data from state.fixtures keyed `"<host> <path>"`; writes land in
+                      state.writes and answer 204 unless a `"<METHOD> <host> <path>"` fixture
+                      says otherwise); test/tools/harness.ts connects an MCP client
+                      (connect, audits, expectNoSecrets); test/tools/fixtures.ts shared bodies
+infra/                main.bicep, setup.sh (create/update everything), custom-domain.sh
+.github/workflows/    ci.yml (CI), deploy.yml (Deploy, after CI on main), infra.yml (Bicep lint)
 ```
 
 ## How tools are built
 
-- Register in `register(server, context)` with a snake_case name, `title`, `description`, a raw
+Step by step in `.claude/skills/add-mcp-tool`. The essentials:
+
+- Register in `register(server, context)` with a snake_case name (reads start `get_`/`list_`;
+  a test checks that against `readOnlyHint`), `title`, `description`, a raw
   zod `inputSchema` (`.describe()` every field, bound sizes) and annotations. List the module in
   `src/tools/index.ts`.
 - Wrap the body in `runTool(context, name, async () => ...)` and return `jsonResult(data, details)`;
@@ -108,7 +145,19 @@ test/                 mirrors src; test/fakeTado.ts fakes login, my and hops ove
   `LIFETIMES` in `src/tado/cache.ts` if none fits.
 - Tests use `connect()` from `test/tools/harness.ts` with fixtures shaped like tado's real
   answers (see the community API notes), and assert `expectNoSecrets(lines)`, the tado calls spent
-  (`tado.state.apiCalls`), a second call served from cache, and the error paths.
+  (`tado.state.apiCalls`), a second call served from cache, and the error paths. Writes also
+  assert `tado.state.writes`, `previous`/`undo`, and that the cache was forgotten.
+- Update the README tool table, `docs/tools.md`, and `docs/tado-api.md` for a new endpoint.
+
+## Shipping
+
+- Branch, `npm run check`, PR. CI must be green on Node 22 and 24 before merging.
+- Merging to `main` deploys (CI, then Deploy waits for `/healthz` to report the new revision):
+  `.claude/skills/deploy-and-verify`. Infra changes need `infra/setup.sh` run by an Owner:
+  `.claude/skills/azure-ops`.
+- After a deploy that adds or changes tools, live-test them against a real home with minimal,
+  reversible writes (`.claude/skills/live-test-tools`). MCP clients must refresh the connector to
+  see new tools. Record what was verified in `docs/tado-api.md`.
 
 ## Style
 
@@ -117,5 +166,6 @@ test/                 mirrors src; test/fakeTado.ts fakes login, my and hops ove
 - `strict` + `noUncheckedIndexedAccess`: handle `undefined` from indexing instead of using `!`.
 - Private class state uses `#fields`. Short doc comments explain why, not what.
 - TypeScript is pinned to `~6.0` because typescript-eslint doesn't support 7 yet. Don't bump it.
-- Public repo: no personal data. Use placeholders such as `mcp.example.com` and
+- Public repo: no personal data. No real domain, email, Azure resource names, home or room ids,
+  room or person names, or readings. Use placeholders such as `mcp.example.com` and
   `user@example.com`.

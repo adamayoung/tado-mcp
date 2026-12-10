@@ -4,8 +4,8 @@ An [MCP](https://modelcontextprotocol.io) server for [tado°](https://www.tado.c
 smart heating: homes, rooms, temperatures, schedules and more. It speaks the Streamable HTTP
 transport on a single URL, `/mcp`, and stores no credentials.
 
-> Status: phase 3. Read tools are live; write tools are being added. Writes return the previous
-> state so they're easy to undo, and a manual setting ends at the next schedule change by default.
+Read tools and write tools are live. Writes return the previous state so they're easy to undo, and
+a manual setting ends at the next schedule change by default.
 
 ## Tools
 
@@ -39,7 +39,8 @@ Write tools (they change your heating; MCP clients ask before calling them):
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling
-once tado says the quota is used up, and will cache answers so most questions cost 0 or 1 calls.
+once tado says the quota is used up, and caches answers so most questions cost 0 or 1 calls.
+[docs/tools.md](docs/tools.md) lists each tool's cost and cache lifetime.
 
 ## Endpoints
 
@@ -104,4 +105,11 @@ npm run dev     # http://localhost:3000 (set PUBLIC_URL, OAUTH_TOKEN_KEY, SIGNIN
 ```
 
 The image is built from the `Dockerfile` and published as `ghcr.io/adamayoung/tado-mcp`.
-Deployment: [docs/deploy.md](docs/deploy.md).
+
+More docs:
+
+- [docs/architecture.md](docs/architecture.md): request flow, sign-in, tokens, quota and caching
+- [docs/tado-api.md](docs/tado-api.md): the tado X endpoints used and their quirks
+- [docs/tools.md](docs/tools.md): tool catalogue for developers
+- [docs/deploy.md](docs/deploy.md): Azure deployment
+- [CLAUDE.md](CLAUDE.md) and [`.claude/skills`](.claude/skills): rules and how-tos for coding agents
