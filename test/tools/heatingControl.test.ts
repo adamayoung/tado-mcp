@@ -164,6 +164,57 @@ describe('set_room_temperature', () => {
     ).toMatch(/may or may not/);
   });
 
+  it('forgets cached room state after a failed write, which may have landed', async () => {
+    const { call, tado } = await setup();
+    await call('get_room_state', {});
+    tado.state.fixtures.set(`POST hops ${MANUAL_1}`, new Response('', { status: 503 }));
+    errorText(await call('set_room_temperature', { roomId: 1, temperatureCelsius: 20 }));
+    const calls = tado.state.apiCalls;
+    await call('get_room_state', {});
+    expect(tado.state.apiCalls).toBe(calls + 1);
+  });
+
+  it('keeps cached room state when the quota refused the write before sending', async () => {
+    const { call, tado, quota, session } = await setup();
+    await call('get_room_state', {});
+    quota.record(session.accountKey, 429, new Headers({ ratelimit: '"perday";r=0;t=600' }));
+    errorText(await call('set_room_temperature', { roomId: 1, temperatureCelsius: 20 }));
+    const state = (await call('get_room_state', {})).structuredContent as Record<string, unknown>;
+    expect(state.stale).toBeUndefined();
+    expect(tado.state.apiCalls).toBe(1);
+  });
+
+  it('undoes to the previous override when the room was already manual', async () => {
+    const { call } = await setup();
+    const scheduled = answer(
+      await call('set_room_temperature', { roomId: 1, temperatureCelsius: 21 }),
+    );
+    expect(scheduled.undo).toMatch(/^resume_schedule/);
+
+    const t = await setup();
+    const manual = answer(
+      await t.call('set_room_temperature', { roomId: 2, temperatureCelsius: 21 }),
+    );
+    expect(manual.undo).toMatch(/set_room_temperature with off: true and until until_resumed/);
+  });
+
+  it('undoes a timed override with its remaining minutes', async () => {
+    const t = await connect();
+    t.tado.state.fixtures.set(ROOMS_KEY, [
+      {
+        ...ROOMS[0],
+        setting: { power: 'ON', temperature: { value: 22.5 } },
+        manualControlTermination: { type: 'TIMER', remainingTimeInSeconds: 1190 },
+      },
+    ]);
+    const result = answer(
+      await t.call('set_room_temperature', { roomId: 1, temperatureCelsius: 18 }),
+    );
+    expect(result.undo).toMatch(
+      /temperatureCelsius 22.5, until timer and durationMinutes 20 puts it back/,
+    );
+  });
+
   it('reports a tado refusal', async () => {
     const { call, tado } = await setup();
     tado.state.fixtures.set(`POST hops ${MANUAL_1}`, new Response('{}', { status: 422 }));

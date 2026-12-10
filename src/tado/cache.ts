@@ -57,6 +57,11 @@ export interface CacheGet<T> {
   /** The account's daily limit as tado last reported it; unknown counts as standard. */
   dailyLimit: number | undefined;
   load: () => Promise<T>;
+  /**
+   * Treat an entry older than this as expired, even within its lifetime (e.g. a write that needs
+   * the current state for its undo). When the quota is used up the entry is still served stale.
+   */
+  maxAgeMs?: number;
 }
 
 interface Entry {
@@ -71,7 +76,11 @@ interface Entry {
  */
 export class TadoCache {
   readonly #entries = new Map<string, Entry>();
-  readonly #inFlight = new Map<string, Promise<unknown>>();
+  /**
+   * Loads in progress. `forgotten` is set when a write invalidates the entry mid-load: the answer
+   * may predate the write, so it goes to the callers already waiting but is not cached.
+   */
+  readonly #inFlight = new Map<string, { promise: Promise<unknown>; forgotten: boolean }>();
   readonly #now: () => number;
   readonly #maxEntries: number;
 
@@ -83,23 +92,29 @@ export class TadoCache {
   async get<T>(request: CacheGet<T>): Promise<Cached<T>> {
     const fullKey = `${request.account}|${request.kind}|${request.key}`;
     const entry = this.#entries.get(fullKey);
-    const lifetime = lifetimeFor(request.kind, request.dailyLimit);
+    const lifetime = Math.min(
+      lifetimeFor(request.kind, request.dailyLimit),
+      request.maxAgeMs ?? Number.POSITIVE_INFINITY,
+    );
     const now = this.#now();
     if (entry !== undefined && now - entry.at < lifetime) {
       return { value: entry.value as T, asOf: entry.at, fromCache: true, stale: false };
     }
 
-    let pending = this.#inFlight.get(fullKey) as Promise<T> | undefined;
-    if (pending === undefined) {
-      pending = request.load();
-      this.#inFlight.set(fullKey, pending);
-      const clear = () => this.#inFlight.delete(fullKey);
-      pending.then(clear, clear);
+    let flight = this.#inFlight.get(fullKey);
+    if (flight === undefined) {
+      const started = { promise: request.load() as Promise<unknown>, forgotten: false };
+      flight = started;
+      this.#inFlight.set(fullKey, started);
+      const clear = () => {
+        if (this.#inFlight.get(fullKey) === started) this.#inFlight.delete(fullKey);
+      };
+      started.promise.then(clear, clear);
     }
     try {
-      const value = await pending;
+      const value = (await flight.promise) as T;
       const at = this.#now();
-      this.#set(fullKey, { value, at });
+      if (!flight.forgotten) this.#set(fullKey, { value, at });
       return { value, asOf: at, fromCache: false, stale: false };
     } catch (error) {
       if (entry !== undefined && isTadoError(error, 'rate_limited')) {
@@ -109,12 +124,21 @@ export class TadoCache {
     }
   }
 
-  /** Forget entries for an account, e.g. after a write changes them. */
+  /**
+   * Forget entries for an account, e.g. after a write changes them. A load already in flight is
+   * forgotten too, so an answer read before the write can't land in the cache after it.
+   */
   invalidate(account: string, kind: CacheKind, key?: string): void {
     const prefix = `${account}|${kind}|`;
+    const matches = (fullKey: string) =>
+      key === undefined ? fullKey.startsWith(prefix) : fullKey === `${prefix}${key}`;
     for (const fullKey of this.#entries.keys()) {
-      if (key === undefined ? fullKey.startsWith(prefix) : fullKey === `${prefix}${key}`) {
-        this.#entries.delete(fullKey);
+      if (matches(fullKey)) this.#entries.delete(fullKey);
+    }
+    for (const [fullKey, flight] of this.#inFlight) {
+      if (matches(fullKey)) {
+        flight.forgotten = true;
+        this.#inFlight.delete(fullKey);
       }
     }
   }

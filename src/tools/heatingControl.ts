@@ -37,9 +37,61 @@ async function before(context: ToolContext, home: Home, roomId?: number) {
   };
 }
 
-/** Writes change every room's live state: the next read must ask tado. */
-function forgetRooms(context: ToolContext, home: Home): void {
+/**
+ * Send a heating write, then forget the room state so the next read asks tado. A write that fails
+ * (timeout, 5xx, refusal) may still have landed, so forget then too; a quota refusal sent nothing,
+ * and keeping the entry lets reads serve it stale.
+ */
+async function sendAndForget(
+  context: ToolContext,
+  home: Home,
+  ...request: Parameters<ToolContext['tado']['send']>
+): Promise<void> {
+  try {
+    await context.tado.send(...request);
+  } catch (error) {
+    if (!isTadoError(error, 'rate_limited')) forget(context, ['roomState', `rooms:${home.id}`]);
+    throw error;
+  }
   forget(context, ['roomState', `rooms:${home.id}`]);
+}
+
+const UNTIL_FOR_TERMINATION: Record<string, keyof typeof TERMINATIONS> = {
+  NEXT_TIME_BLOCK: 'next_schedule_change',
+  TIMER: 'timer',
+  MANUAL: 'until_resumed',
+};
+
+/**
+ * How to put a room back as it was. A room that was on its schedule goes back with
+ * resume_schedule; one that had a manual override gets the same override again.
+ */
+function roomUndo(previous: ReturnType<typeof roomState> | undefined): string {
+  const resume = 'resume_schedule with this roomId returns the room to its schedule.';
+  if (previous?.mode !== 'manual' || previous.manualControl === undefined) return resume;
+  const until = UNTIL_FOR_TERMINATION[previous.manualControl.endsWhen];
+  const setting = previous.setting;
+  if (until === undefined || setting === null) return resume;
+  const what =
+    setting.power === 'OFF'
+      ? 'off: true'
+      : setting.power === 'ON' && setting.targetCelsius !== null
+        ? `temperatureCelsius ${setting.targetCelsius}`
+        : undefined;
+  if (what === undefined) return resume;
+  const minutes = previous.manualControl.remainingMinutes;
+  if (until === 'timer') {
+    if (minutes === undefined) return resume;
+    return (
+      `The room had a manual override: set_room_temperature with ${what}, until timer and ` +
+      `durationMinutes ${Math.min(Math.max(minutes, 5), 24 * 60)} puts it back; ` +
+      'resume_schedule returns it to its schedule instead.'
+    );
+  }
+  return (
+    `The room had a manual override: set_room_temperature with ${what} and until ${until} ` +
+    'puts it back; resume_schedule returns it to its schedule instead.'
+  );
 }
 
 /** Heating writes: one room's temperature, open window mode, and home-wide quick actions. */
@@ -123,13 +175,14 @@ export const heatingControlTools: ToolModule = {
                   : { durationInSeconds: durationMinutes * 60 }),
               },
             };
-            await context.tado.send(
+            await sendAndForget(
+              context,
+              home,
               'POST',
               'hops',
               `homes/${id(home.id)}/rooms/${id(roomId)}/manualControl`,
               body,
             );
-            forgetRooms(context, home);
 
             return jsonResult(
               {
@@ -143,7 +196,7 @@ export const heatingControlTools: ToolModule = {
                 },
                 previous: previous.rooms[0] ?? null,
                 previousAsOf: previous.asOf,
-                undo: 'resume_schedule with this roomId returns the room to its schedule.',
+                undo: roomUndo(previous.rooms[0]),
               },
               { tadoCalls: previous.tadoCalls + 1, off: target === undefined, until: end },
             );
@@ -174,19 +227,22 @@ export const heatingControlTools: ToolModule = {
             const home = resolveHome(context, homeId);
             const previous = await before(context, home, roomId);
             if (roomId === undefined) {
-              await context.tado.send(
+              await sendAndForget(
+                context,
+                home,
                 'POST',
                 'hops',
                 `homes/${id(home.id)}/quickActions/resumeSchedule`,
               );
             } else {
-              await context.tado.send(
+              await sendAndForget(
+                context,
+                home,
                 'DELETE',
                 'hops',
                 `homes/${id(home.id)}/rooms/${id(roomId)}/manualControl`,
               );
             }
-            forgetRooms(context, home);
             return jsonResult(
               {
                 homeId: home.id,
@@ -226,7 +282,9 @@ export const heatingControlTools: ToolModule = {
             const home = resolveHome(context, homeId);
             const previous = await before(context, home, roomId);
             try {
-              await context.tado.send(
+              await sendAndForget(
+                context,
+                home,
                 active ? 'POST' : 'DELETE',
                 'hops',
                 `homes/${id(home.id)}/rooms/${id(roomId)}/openWindow`,
@@ -243,7 +301,6 @@ export const heatingControlTools: ToolModule = {
               }
               throw error;
             }
-            forgetRooms(context, home);
             return jsonResult(
               {
                 homeId: home.id,
@@ -277,8 +334,13 @@ export const heatingControlTools: ToolModule = {
           async () => {
             const home = resolveHome(context, homeId);
             const previous = await before(context, home);
-            await context.tado.send('POST', 'hops', `homes/${id(home.id)}/quickActions/boost`);
-            forgetRooms(context, home);
+            await sendAndForget(
+              context,
+              home,
+              'POST',
+              'hops',
+              `homes/${id(home.id)}/quickActions/boost`,
+            );
             return jsonResult(
               {
                 homeId: home.id,
@@ -313,8 +375,13 @@ export const heatingControlTools: ToolModule = {
           async () => {
             const home = resolveHome(context, homeId);
             const previous = await before(context, home);
-            await context.tado.send('POST', 'hops', `homes/${id(home.id)}/quickActions/allOff`);
-            forgetRooms(context, home);
+            await sendAndForget(
+              context,
+              home,
+              'POST',
+              'hops',
+              `homes/${id(home.id)}/quickActions/allOff`,
+            );
             return jsonResult(
               {
                 homeId: home.id,

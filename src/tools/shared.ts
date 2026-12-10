@@ -38,6 +38,8 @@ export function cached<T>(
   kind: CacheKind,
   key: string,
   load: () => Promise<T>,
+  /** Ask tado again when the entry is older than this, even within its lifetime. */
+  maxAgeMs?: number,
 ): Promise<Cached<T>> {
   const account = context.session.accountKey;
   return context.cache.get({
@@ -46,6 +48,7 @@ export function cached<T>(
     key,
     dailyLimit: context.quota.get(account)?.limit,
     load,
+    ...(maxAgeMs === undefined ? {} : { maxAgeMs }),
   });
 }
 

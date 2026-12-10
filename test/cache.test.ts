@@ -74,4 +74,41 @@ describe('TadoCache', () => {
     });
     expect(other.value).toBe('b');
   });
+
+  it('does not cache a load that was in flight when the entry was invalidated', async () => {
+    const { cache, get } = setup();
+    let release: (value: string) => void = () => undefined;
+    const slow = () =>
+      new Promise<string>((resolve) => {
+        release = resolve;
+      });
+    const before = get('k', slow);
+    // A write lands while the read is still waiting on tado.
+    cache.invalidate('a', 'roomState', 'k');
+    release('old');
+    expect((await before).value).toBe('old');
+    // The next read asks tado again rather than serving the pre-write answer.
+    expect(await get('k', () => Promise.resolve('new'))).toMatchObject({
+      value: 'new',
+      fromCache: false,
+    });
+  });
+
+  it('starts a fresh load after an invalidation instead of joining the old one', async () => {
+    const { cache, get } = setup();
+    let release: (value: string) => void = () => undefined;
+    const before = get(
+      'k',
+      () =>
+        new Promise<string>((resolve) => {
+          release = resolve;
+        }),
+    );
+    cache.invalidate('a', 'roomState');
+    const after = get('k', () => Promise.resolve('new'));
+    release('old');
+    expect((await before).value).toBe('old');
+    expect((await after).value).toBe('new');
+    expect(await get('k')).toMatchObject({ value: 'new', fromCache: true });
+  });
 });

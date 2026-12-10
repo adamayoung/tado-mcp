@@ -20,6 +20,8 @@ type Day = (typeof DAYS)[number];
 const MIN_CELSIUS = 5;
 const MAX_CELSIUS = 30;
 const MAX_BLOCKS = 20;
+/** set_schedule re-reads a cached schedule older than this before it writes. */
+const UNDO_MAX_AGE_MS = 5 * 60_000;
 
 const blockInput = z.object({
   start: z
@@ -76,6 +78,18 @@ function validate(blocks: Block[]): void {
   if (at !== 24 * 60) throw invalid('The last block must end at 24:00.');
 }
 
+/** True if blocks would pass set_schedule's own input checks, so they work as an undo. */
+function replayable(blocks: Block[]): boolean {
+  if (blocks.length < 1 || blocks.length > MAX_BLOCKS) return false;
+  if (!blocks.every((block) => blockInput.safeParse(block).success)) return false;
+  try {
+    validate(blocks);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** tado's day schedule body: one weekday per request, OFF blocks with a null temperature. */
 function body(day: Day, blocks: Block[]) {
   return {
@@ -109,7 +123,7 @@ export const scheduleControlTools: ToolModule = {
           'a target °C (5 to 30). This replaces the whole day: call get_schedule first and ' +
           'change only what the user asked for. Answers previousBlocks, the day as it was, in ' +
           'the same shape: pass them back to undo. Costs one tado call, plus one to read the ' +
-          'schedule when it is not cached.',
+          'schedule when it was not read in the last 5 minutes.',
         inputSchema: {
           homeId: homeIdInput,
           roomId: roomIdInput,
@@ -131,7 +145,9 @@ export const scheduleControlTools: ToolModule = {
             validate(blocks);
             const path = `homes/${id(home.id)}/rooms/${id(roomId)}/schedule`;
 
-            const current = await loadSchedule(context, home.id, roomId);
+            // previousBlocks is the undo for a destructive write, so it must be current: a
+            // schedule cached hours ago would miss edits made in the tado app since then.
+            const current = await loadSchedule(context, home.id, roomId, UNDO_MAX_AGE_MS);
             const previousBlocks = current.value.schedule
               .filter((block) => block.dayType === day)
               .sort((a, b) => a.start.localeCompare(b.start))
@@ -143,8 +159,17 @@ export const scheduleControlTools: ToolModule = {
                   end: block.end,
                   power,
                   ...(power === 'ON' && celsius != null ? { temperatureCelsius: celsius } : {}),
-                };
+                } satisfies Block;
               });
+            // Never make a destructive change we can't undo: the old day must be valid input.
+            if (!replayable(previousBlocks)) {
+              throw new TadoError(
+                'invalid',
+                'The current schedule for this day has blocks this tool cannot read back ' +
+                  '(missing times or temperatures), so it could not be undone. Change it in ' +
+                  'the tado app instead; nothing was changed.',
+              );
+            }
 
             try {
               await context.tado.send('POST', 'hops', path, body(day, blocks));

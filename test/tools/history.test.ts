@@ -243,6 +243,34 @@ describe('get_room_history', () => {
     ]);
   });
 
+  it('keeps the repeated hour apart on the day the clocks go back', async () => {
+    const { call, tado } = await connect({ now: Date.parse('2026-10-27T12:00:00Z') });
+    const date = '2026-10-25';
+    const base = dayReport(date);
+    // 00:30Z is 01:30 BST and 01:30Z is 01:30 GMT: two real hours, both labelled 01:00.
+    tado.state.fixtures.set(REPORT_PATH, {
+      ...base,
+      interval: { from: '2026-10-24T23:00:00.000Z', to: '2026-10-26T00:00:00.000Z' },
+      measuredData: {
+        ...base.measuredData,
+        insideTemperature: {
+          dataPoints: [
+            { timestamp: '2026-10-25T00:30:00.000Z', value: temp(18) },
+            { timestamp: '2026-10-25T01:30:00.000Z', value: temp(20) },
+          ],
+        },
+      },
+    });
+    const result = await call('get_room_history', { roomId: ROOM, date });
+    const content = result.structuredContent as {
+      temperature: { hourly: { hour: string; average: number }[] };
+    };
+    expect(content.temperature.hourly).toEqual([
+      { hour: '01:00', average: 18 },
+      { hour: '01:00', average: 20 },
+    ]);
+  });
+
   it("drops the next day's block that tado starts at 23:59", async () => {
     const { call, tado } = await connect();
     const end = `${DAY}T23:59:59.999Z`;
