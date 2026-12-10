@@ -23,6 +23,9 @@ VAULT=$(az keyvault list -g "$RG" --query '[0].name' -o tsv)
 PLAN_ID=$(az webapp show -g "$RG" -n "$APP" --query appServicePlanId -o tsv)
 ```
 
+`PLAN_ID` is the shared plan from `adamayoung/mcp-platform`. Change the plan's size or settings
+there, never from this repo.
+
 Never paste secrets into chat, commits, PRs, issues or memory, and don't echo them in shared
 output.
 
