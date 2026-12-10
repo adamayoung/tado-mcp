@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ToolContext } from '../mcp/context.js';
 import { id } from '../tado/api.js';
 import { isTadoError, TadoError } from '../tado/errors.js';
 import { loadHotWater, summarise } from './hotWater.js';
@@ -30,6 +31,14 @@ function hotWaterRequest(
     case 'resume_schedule':
       return { path: 'resumeSchedule' };
   }
+}
+
+/**
+ * Presence changes every room's target (away temperatures), so forget the room state as well as
+ * the presence itself.
+ */
+function forgetPresence(context: ToolContext, homeId: number): void {
+  forget(context, ['presence', `state:${homeId}`], ['roomState', `rooms:${homeId}`]);
 }
 
 /** Write tools for the home's presence (home, away, automatic) and its hot water. */
@@ -73,8 +82,7 @@ export const presenceControlTools: ToolModule = {
             } catch (error) {
               // A refused or failed write may still have changed something; a quota refusal
               // sent nothing, and keeping the entry lets reads serve it stale.
-              if (!isTadoError(error, 'rate_limited'))
-                forget(context, ['presence', `state:${home.id}`]);
+              if (!isTadoError(error, 'rate_limited')) forgetPresence(context, home.id);
               if (mode === 'auto' && isTadoError(error, 'rejected') && error.status === 422) {
                 return errorResult(
                   'tado would not hand presence back to geofencing. That needs a tado ' +
@@ -84,10 +92,11 @@ export const presenceControlTools: ToolModule = {
               }
               throw error;
             }
-            forget(context, ['presence', `state:${home.id}`]);
+            forgetPresence(context, home.id);
+            const locked = previous.value.presenceLocked;
             const was = {
               presence: previous.value.presence,
-              mode: previous.value.presenceLocked === true ? 'manual' : 'auto',
+              mode: locked === true ? 'manual' : 'auto',
             };
             return jsonResult(
               {
@@ -98,8 +107,10 @@ export const presenceControlTools: ToolModule = {
                   : { presence: mode === 'home' ? 'HOME' : 'AWAY', mode: 'manual' }),
                 previous: was,
                 previousAsOf: freshness(previous).asOf,
+                // Only a home tado says is on geofencing (presenceLocked false) goes back to auto:
+                // without a subscription the field is missing and tado refuses auto.
                 undo:
-                  was.mode === 'auto'
+                  locked === false
                     ? 'set_presence with mode auto'
                     : `set_presence with mode ${was.presence.toLowerCase()}`,
               },

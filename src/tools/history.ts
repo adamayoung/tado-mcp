@@ -141,14 +141,21 @@ function hourly(
   timeZone: string,
   round: (n: number) => number,
 ) {
-  const buckets = new Map<string, number[]>();
+  // Key by local hour and UTC offset, so the hour repeated when the clocks go back shows twice
+  // instead of two real hours being averaged together.
+  const buckets = new Map<string, { hour: string; values: number[] }>();
   for (const point of points) {
-    const hour = `${localTime(point.at, timeZone).slice(0, 2)}:00`;
-    const bucket = buckets.get(hour) ?? [];
-    bucket.push(point.value);
-    buckets.set(hour, bucket);
+    const local = localTime(point.at, timeZone);
+    const localMinutes = Number(local.slice(0, 2)) * 60 + Number(local.slice(3, 5));
+    const utcMinutes = Math.floor((point.at % 86_400_000) / 60_000);
+    const offset = (((localMinutes - utcMinutes) % 1440) + 1440) % 1440;
+    const hour = `${local.slice(0, 2)}:00`;
+    const key = `${hour}|${offset}`;
+    const bucket = buckets.get(key) ?? { hour, values: [] };
+    bucket.values.push(point.value);
+    buckets.set(key, bucket);
   }
-  return [...buckets].map(([hour, values]) => ({
+  return [...buckets.values()].map(({ hour, values }) => ({
     hour,
     average: round(values.reduce((total, value) => total + value, 0) / values.length),
   }));

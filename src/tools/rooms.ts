@@ -179,12 +179,22 @@ export function loadRooms(context: ToolContext, homeId: number) {
 }
 
 /** One room's weekly schedule, cached; set_schedule reads it too and forgets it after a write. */
-export function loadSchedule(context: ToolContext, homeId: number, roomId: number) {
-  return cached(context, 'schedule', scheduleKey(homeId, roomId), async () =>
-    parse(
-      ScheduleResponse,
-      await context.tado.get('hops', `homes/${id(homeId)}/rooms/${id(roomId)}/schedule`),
-    ),
+export function loadSchedule(
+  context: ToolContext,
+  homeId: number,
+  roomId: number,
+  maxAgeMs?: number,
+) {
+  return cached(
+    context,
+    'schedule',
+    scheduleKey(homeId, roomId),
+    async () =>
+      parse(
+        ScheduleResponse,
+        await context.tado.get('hops', `homes/${id(homeId)}/rooms/${id(roomId)}/schedule`),
+      ),
+    maxAgeMs,
   );
 }
 

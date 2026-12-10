@@ -126,6 +126,48 @@ describe('set_schedule', () => {
     expect(tado.state.apiCalls).toBe(5);
   });
 
+  it('re-reads a schedule cached more than 5 minutes ago, so the undo is current', async () => {
+    const { call, tado, clock } = await connect();
+    tado.state.fixtures.set(SCHEDULE, scheduleBody);
+    await call('get_schedule', { roomId: 1 });
+    // Someone edits Tuesday in the tado app an hour later.
+    clock.now += 60 * 60_000;
+    const edited = {
+      ...scheduleBody,
+      schedule: [
+        ...scheduleBody.schedule.slice(0, 2),
+        {
+          dayType: 'TUESDAY',
+          start: '00:00',
+          end: '24:00',
+          setting: { power: 'ON', temperature: { value: 17 } },
+        },
+      ],
+    };
+    tado.state.fixtures.set(SCHEDULE, edited);
+    const result = await call('set_schedule', { roomId: 1, day: 'TUESDAY', blocks: BLOCKS });
+    expect(result.structuredContent).toMatchObject({
+      previousBlocks: [{ start: '00:00', end: '24:00', power: 'ON', temperatureCelsius: 17 }],
+    });
+    expect(tado.state.apiCalls).toBe(3);
+  });
+
+  it('refuses to write when the current day could not be put back', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(SCHEDULE, {
+      schedule: [
+        { dayType: 'MONDAY', start: '00:00', end: '24:00', setting: { power: 'ON' } },
+        { dayType: 'TUESDAY', start: '00:00', end: '24:00', setting: null },
+      ],
+    });
+    for (const day of ['MONDAY', 'TUESDAY', 'WEDNESDAY']) {
+      const result = await call('set_schedule', { roomId: 1, day, blocks: BLOCKS });
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toMatch(/could not be undone/);
+    }
+    expect(tado.state.writes).toEqual([]);
+  });
+
   it.each([
     [
       'a gap',

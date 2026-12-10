@@ -127,6 +127,8 @@ the main design constraint:
 - `TadoCache` holds tado answers per account with lifetimes per `CacheKind` (`LIFETIMES`): one for
   the standard quota and a shorter one for a subscription. Concurrent requests for the same entry
   share one call. When the quota is used up, an expired entry is served with `stale: true`.
+  `invalidate()` also drops loads in flight, so a read that started before a write can't put the
+  old answer back in the cache after it.
 - Tools prefer bulk endpoints (`hops rooms` covers every room) and never fan out over rooms.
 - Writes read the "before" state from the cache (free when fresh), send one call, and `forget()`
   the entries they changed rather than refetching.

@@ -54,6 +54,25 @@ describe('set_presence', () => {
     expect(tado.state.apiCalls).toBe(2);
   });
 
+  it('without a subscription (no presenceLocked), undoes to the previous presence, not auto', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(STATE, { presence: 'HOME' });
+    const result = await call('set_presence', { mode: 'away' });
+    expect(result.structuredContent).toMatchObject({ undo: 'set_presence with mode home' });
+  });
+
+  it('forgets cached room state too, since presence changes room targets', async () => {
+    const { call, tado } = await connect();
+    const rooms = `hops /homes/${HOME_ID}/rooms`;
+    tado.state.fixtures.set(rooms, []);
+    tado.state.fixtures.set(STATE, stateBody);
+    await call('get_room_state', {});
+    await call('set_presence', { mode: 'away' });
+    const calls = tado.state.apiCalls;
+    await call('get_room_state', {});
+    expect(tado.state.apiCalls).toBe(calls + 1);
+  });
+
   it('hands back to geofencing with a DELETE', async () => {
     const { call, tado } = await connect();
     tado.state.fixtures.set(STATE, { presence: 'AWAY', presenceLocked: true });
