@@ -155,6 +155,12 @@ Step by step in `.claude/skills/add-mcp-tool`. The essentials:
 - Merging to `main` deploys (CI, then Deploy waits for `/healthz` to report the new revision):
   `.claude/skills/deploy-and-verify`. Infra changes need `infra/setup.sh` run by an Owner:
   `.claude/skills/azure-ops`.
+- The app runs on an App Service plan shared with the other MCP servers. The plan
+  has its own resource group and belongs to the `adamayoung/mcp-platform` repo: change its size
+  or settings there, never here. Everything else this app uses is in its own resource group.
+- Deploy only swaps the container image. The plan is set by `PLAN_ID` when an Owner runs
+  `infra/setup.sh`. Moving to a plan made in another resource group means recreating the web app:
+  read the `mcp-platform` README first.
 - After a deploy that adds or changes tools, live-test them against a real home with minimal,
   reversible writes (`.claude/skills/live-test-tools`). MCP clients must refresh the connector to
   see new tools. Record what was verified in `docs/tado-api.md`.
