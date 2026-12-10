@@ -1,8 +1,9 @@
 # Deploying to Azure App Service
 
-The server runs as a Linux container on Azure App Service, on an **existing** Linux App Service
-plan (Basic or higher, for Always On and managed certificates). Everything else lives in its own
-resource group. App Service does the public HTTPS (with a free managed certificate for a custom
+The server runs as a Linux container on Azure App Service, on the Linux App Service plan that
+all the MCP servers share. That plan, its size and its resource group belong to the
+[`adamayoung/mcp-platform`](https://github.com/adamayoung/mcp-platform) repo: change them there,
+never here. Everything else lives in this app's own resource group. App Service does the public HTTPS (with a free managed certificate for a custom
 domain), restarts the container if `/healthz` fails, and keeps it warm with Always On.
 
 ```
@@ -29,7 +30,7 @@ Nothing secret is stored in the repo, the workflows or app settings:
 | -------------------------------------------------------------------------- | ------------------------------ |
 | Resource group `rg-tado-mcp`                                               | `infra/setup.sh`               |
 | App registration + service principal + federated credential (GitHub)       | `infra/setup.sh`               |
-| Web app on the existing plan, HTTPS only, TLS 1.2+, FTP/SCM basic auth off | `infra/main.bicep`             |
+| Web app on the shared plan, HTTPS only, TLS 1.2+, FTP/SCM basic auth off   | `infra/main.bicep`             |
 | User-assigned identity; Key Vault + `oauth-token-key`, `signin-passphrase` | `infra/main.bicep`, `setup.sh` |
 | Website Contributor for the GitHub principal, scoped to the web app        | `infra/main.bicep`             |
 | Log Analytics (console + platform logs, 30 days, 0.15 GB/day cap)          | `infra/main.bicep`             |
@@ -59,7 +60,7 @@ Signed in to the Azure CLI as a subscription Owner and the GitHub CLI as a repo 
 clone of the repo:
 
 ```bash
-PLAN_ID=$(az appservice plan show -g <plan rg> -n <plan name> --query id -o tsv) \
+PLAN_ID=$(az appservice plan show -g <shared plan rg> -n <shared plan> --query id -o tsv) \
 ALERT_EMAIL=you@example.com \
 ALLOWED_USERS=you@example.com \
 CUSTOM_DOMAIN=tado.example.com \
@@ -101,6 +102,15 @@ Then:
 ./infra/custom-domain.sh tado.example.com
 CUSTOM_DOMAIN=tado.example.com PLAN_ID=... ./infra/setup.sh   # switches PUBLIC_URL and the uptime test
 ```
+
+### Changing or moving the plan
+
+Resize or reconfigure the plan in `mcp-platform` (a resize restarts every app on it). Deploy here
+never touches the plan: it's set only when `setup.sh` runs with `PLAN_ID`. An app can only move
+between plans in the same resource group and region, so moving to a plan elsewhere means deleting
+and recreating the web app. Follow the `mcp-platform` README: save `ALLOWED_USERS`,
+`OAUTH_REDIRECT_URIS` and the image tag first, delete with `az webapp delete --keep-empty-plan`,
+then re-run `setup.sh` with the new `PLAN_ID` and rebind the custom domain.
 
 ## Secrets
 

@@ -144,7 +144,8 @@ presence. Tests assert this with `expectNoSecrets`.
 
 ## Deployment shape
 
-One Linux container on Azure App Service (an existing shared plan), image
+One Linux container on Azure App Service (the plan shared by all the MCP servers, owned by
+`adamayoung/mcp-platform`), image
 `ghcr.io/<owner>/tado-mcp`, pinned to one instance. Secrets (`OAUTH_TOKEN_KEY`,
 `SIGNIN_PASSPHRASE`) are Key Vault references resolved by the app's managed identity. GitHub
 deploys with OIDC and only has Website Contributor on the web app. Details:

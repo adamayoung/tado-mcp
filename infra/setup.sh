@@ -12,7 +12,7 @@
 #   2. creates an Entra app registration + service principal for GitHub Actions, with one
 #      federated credential: this repo's "production" environment, using GitHub's
 #      immutable-ID subject (repo:<owner>@<id>/<repo>@<id>:environment:production)
-#   3. deploys infra/main.bicep: web app on the EXISTING plan, app identity, Key Vault, Log
+#   3. deploys infra/main.bicep: web app on the shared plan, app identity, Key Vault, Log
 #      Analytics, Application Insights uptime test and alert, and Website Contributor for the
 #      GitHub principal on the web app only
 #   4. writes a random "oauth-token-key" into Key Vault if there isn't one (ROTATE=1 replaces it),

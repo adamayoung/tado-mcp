@@ -1,5 +1,6 @@
 // Everything tado-mcp runs on, in its own resource group, except the App Service plan:
-// the web app joins an EXISTING Linux plan (planId), which may live in another resource group.
+// the web app joins the shared Linux plan (planId) that adamayoung/mcp-platform owns, in its own
+// resource group.
 //
 // Deployed by infra/setup.sh from a machine signed in as an Owner, not by CI. CI's identity
 // only has Website Contributor on the web app, enough to swap the container image and restart.
