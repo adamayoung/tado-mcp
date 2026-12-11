@@ -19,7 +19,6 @@ Every base URL lives in `src/tado/urls.ts`. `TadoApi` only calls these, over HTT
 | `https://hops.tado.com/`                | `hops`         | tado X only: rooms, devices, schedules, manual control, quick actions, hot water |
 | `https://minder.tado.com/v1/`           | `minder`       | Heating running times per day                                                    |
 | `https://ext.api.tado.com/apps/`        | `graphql`      | The app's GraphQL API: only `identifyDevice`, as `identify_device`'s fallback    |
-| --------------------------------------- | -------------- | -------------------------------------------------------------------------------- |
 | `https://energy-insights.tado.com/api/` | `energy`       | Energy IQ: tariffs and meter readings (community-sourced, not verified live)     |
 
 A home is tado X when `my` `homes/{id}` answers `generation: "LINE_X"`. Sign-in keeps only those
@@ -66,6 +65,8 @@ same numbers (**verified**).
 | `hops` `GET homes/{home}/rooms/{room}/schedule`                | `get_schedule`, `set_schedule`                     | `schedule`                      |
 | `hops` `GET homes/{home}/settings/away/rooms/{room}`           | `get_away_temperature`, write "before"             | `awaySettings`                  |
 | `hops` `GET homes/{home}/settings/holidayMode`                 | `get_holiday_mode`, `set_holiday_mode`             | `holidayMode`                   |
+| `hops` `GET homes/{home}/features`                             | `get_home_features`                                | `homeSettings`                  |
+| `hops` `GET homes/{home}/settings/flowTemperatureOptimization` | `get_flow_temperature`, `set_flow_temperature`     | `homeSettings`                  |
 | `my` `GET homes/{home}/zones/{room}/dayReport?date=`           | `get_room_history`                                 | `dayReportRecent` / `Past`      |
 | `minder` `GET homes/{home}/runningTimes?from=&to=`             | `get_heating_time` (**verified**)                  | `heatingTime` / `dayReportPast` |
 | `my` `GET homes/{home}/weather`                                | `get_weather`                                      | `weather`                       |
@@ -104,11 +105,11 @@ update this table.
 | `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`                 | `set_hot_water` boost                       | yes      |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`                       | `set_hot_water` stop_boost, resume_schedule | yes      |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/manualControl` `{setpoint}`           | `set_hot_water` setpoint                    | no       |
-| ----------------------------------------------------------------------------------          | ------------------------------------------- | -------- |
 | `energy` `POST homes/{home}/tariffs`                                                        | `add_energy_tariff`                         | no       |
 | `energy` `DELETE homes/{home}/tariffs/{tariffId}`                                           | `delete_energy_tariff`                      | no       |
 | `energy` `POST homes/{home}/meterReadings`                                                  | `add_meter_reading`                         | no       |
 | `energy` `DELETE homes/{home}/meterReadings/{readingId}`                                    | `delete_meter_reading`                      | no       |
+| `hops` `PATCH homes/{home}/settings/flowTemperatureOptimization`                            | `set_flow_temperature`                      | no       |
 
 Body shapes:
 
@@ -138,6 +139,19 @@ roomSettings, hotWaterSettings }` (ISO times in UTC), or `{}` when no holiday wa
   change without applying it, so `set_holiday_mode` always reads back. The same source reports
   that tado can leave hot water OFF (not back on its schedule) after a holiday ends. The room and
   hot water settings' shape is undocumented, so they're passed through. Not yet verified live.
+- **features**: GET answers `{ availableFeatures: string[] }` (e.g. `geofencing`,
+  `openWindowDetection`, `careAndProtect`). Sources: `mattdavis90/node-tado-client` types;
+  `banter240/tado_hijack` and `HeeroML/ha-tado-x` list the endpoint with no captured answer.
+  Read leniently: non-strings are dropped, other fields ignored. Not yet verified live.
+- **flow temperature optimisation**: GET answers `{ maxFlowTemperature, maxFlowTemperatureConstraints:
+{ min, max }, openThermDeviceSerialNumber, hasMultipleBoilerControlDevices, autoAdaptation:
+{ enabled, maxFlowTemperature } }` (°C; `autoAdaptation.maxFlowTemperature` may be null). The
+  serial number is never returned by a tool. tado answers **404 when the home has no
+  OpenTherm-connected boiler control** (`HeeroML/ha-tado-x` `docs/API.md`): `get_flow_temperature`
+  reports `available: false` and caches it. PATCH takes `{ maxFlowTemperature }` and/or
+  `{ autoAdaptation: { enabled } }`. Sources: `banter240/tado_hijack` collection,
+  `mattdavis90/node-tado-client` (`tadox.ts`), `rleatherb/ha-tado-x-enhanced` (`api.py`),
+  `HeeroML/ha-tado-x`. Not yet verified live.
 
 - **device settings**: `PATCH roomsAndDevices/devices/{serial}` with `{ temperatureOffset }` and/or
   `{ childLockEnabled }`. Sources: `HeeroML/ha-tado-x` `docs/API.md` and
