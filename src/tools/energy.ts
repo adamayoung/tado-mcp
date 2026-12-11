@@ -152,11 +152,13 @@ async function findEntry<T extends { id: string }>(
 ): Promise<{ result: Cached<T[]>; entry: T | undefined; reads: number }> {
   let result = await load(UNDO_MAX_AGE_MS);
   let reads = result.fromCache ? 0 : 1;
-  let entry = result.value.find((candidate) => candidate.id === entryId);
+  let entry = result.value.find(
+    (candidate) => candidate.id.toLowerCase() === entryId.toLowerCase(),
+  );
   if (entry === undefined && result.fromCache && !result.stale) {
     result = await load(0);
     reads += result.fromCache ? 0 : 1;
-    entry = result.value.find((candidate) => candidate.id === entryId);
+    entry = result.value.find((candidate) => candidate.id.toLowerCase() === entryId.toLowerCase());
   }
   return { result, entry, reads };
 }
@@ -346,7 +348,11 @@ export const energyTools: ToolModule = {
               safeId,
             );
             if (entry === undefined) return notFound('tariff', 'get_energy_tariffs');
-            await deleteEntry(context, `${tariffsPath(home.id)}/${safeId}`, tariffsKey(home.id));
+            await deleteEntry(
+              context,
+              `${tariffsPath(home.id)}/${opaqueId(entry.id)}`,
+              tariffsKey(home.id),
+            );
             const { asOf, ...stale } = freshness(result);
             return jsonResult(
               {
@@ -487,7 +493,11 @@ export const energyTools: ToolModule = {
               safeId,
             );
             if (entry === undefined) return notFound('meter reading', 'get_meter_readings');
-            await deleteEntry(context, `${readingsPath(home.id)}/${safeId}`, readingsKey(home.id));
+            await deleteEntry(
+              context,
+              `${readingsPath(home.id)}/${opaqueId(entry.id)}`,
+              readingsKey(home.id),
+            );
             const previous = shapeReading(entry);
             const { asOf, ...stale } = freshness(result);
             return jsonResult(

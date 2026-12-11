@@ -59,7 +59,9 @@ export function freshness(result: Cached<unknown>): Record<string, unknown> {
     ...(result.stale
       ? {
           stale: true,
-          staleNote: "tado's daily API quota is used up, so this is the last data fetched.",
+          staleNote:
+            'tado is refusing calls for now (usually the daily API quota), so this is the ' +
+            'last data fetched.',
         }
       : {}),
   };

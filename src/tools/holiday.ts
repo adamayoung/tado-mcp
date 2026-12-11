@@ -90,7 +90,21 @@ function shape(holiday: Holiday, home: Home, now: number) {
   };
 }
 
-function undoHint(previous: { enabled: boolean; start: string | null; end: string | null }) {
+function undoHint(previous: {
+  enabled: boolean;
+  status: Status;
+  start: string | null;
+  end: string | null;
+}) {
+  // A holiday that has ended (or has unreadable dates) can't be booked again as it was, and
+  // tado treats it as off, so turning holiday mode off with the old dates restores the same state.
+  if (previous.enabled && (previous.status === 'ended' || previous.status === 'unknown')) {
+    return previous.start !== null && previous.end !== null
+      ? `It was enabled but not running (${previous.status}); call set_holiday_mode with ` +
+          `enabled false, start ${previous.start} and end ${previous.end} for the same effect.`
+      : 'It was enabled but not running; call set_holiday_mode with enabled false for the same ' +
+          'effect.';
+  }
   return previous.start !== null && previous.end !== null
     ? `Call set_holiday_mode with enabled ${previous.enabled}, start ${previous.start} and ` +
         `end ${previous.end} to put it back.`
@@ -116,16 +130,35 @@ function readDateTime(value: string, field: string, home: Home): number {
   const wall = match?.[1];
   if (wall === undefined) throw new TadoError('invalid', `${field}: use YYYY-MM-DDTHH:MM.`);
   const zone = match?.[2];
+  // Check the wall time is real (no hour 25 or month 13) before converting it: an impossible
+  // date would otherwise throw deep inside the time-zone maths.
+  const check = Date.parse(`${wall}:00Z`);
+  if (Number.isNaN(check) || new Date(check).toISOString().slice(0, 16) !== wall) {
+    throw new TadoError('invalid', `${field}: ${value} is not a valid date and time.`);
+  }
   const ms =
     zone === undefined ? localInstant(wall, home.timeZone) : Date.parse(`${wall}:00${zone}`);
-  const check = new Date(`${wall}:00Z`);
-  if (Number.isNaN(ms) || check.toISOString().slice(0, 16) !== wall) {
+  if (Number.isNaN(ms)) {
     throw new TadoError('invalid', `${field}: ${value} is not a valid date and time.`);
   }
   if (ms % HALF_HOUR_MS !== 0) {
     throw new TadoError('invalid', `${field}: tado only takes times on the hour or half hour.`);
   }
   return ms;
+}
+
+/**
+ * A holiday that starts or ends now moves every room and the hot water onto (or off) holiday
+ * settings, and the home's presence with them, so their cached state is out of date too.
+ */
+function forgetHolidayEffects(context: ToolContext, homeId: number): void {
+  forget(
+    context,
+    ['holidayMode', holidayKey(homeId)],
+    ['roomState', `rooms:${homeId}`],
+    ['hotWater', `dhw:${homeId}`],
+    ['presence', `state:${homeId}`],
+  );
 }
 
 /** tado's own form of an instant: UTC, whole seconds. */
@@ -245,9 +278,7 @@ export const holidayTools: ToolModule = {
               tadoCalls += 1;
               await context.tado.send('PATCH', 'hops', holidayPath(home.id), body);
             } catch (error) {
-              if (!isTadoError(error, 'rate_limited')) {
-                forget(context, ['holidayMode', holidayKey(home.id)]);
-              }
+              if (!isTadoError(error, 'rate_limited')) forgetHolidayEffects(context, home.id);
               if (
                 isTadoError(error, 'rejected') &&
                 (error.status === 400 || error.status === 422)
@@ -260,7 +291,7 @@ export const holidayTools: ToolModule = {
               }
               throw error;
             }
-            forget(context, ['holidayMode', holidayKey(home.id)]);
+            forgetHolidayEffects(context, home.id);
 
             // tado can answer OK without saving the change, so read it back. The read-back is
             // a GET: the write itself is never repeated.

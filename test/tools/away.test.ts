@@ -6,6 +6,8 @@ import { audits, connect, expectNoSecrets } from './harness.js';
 const AWAY_PATH = `/homes/${HOME_ID}/settings/away/rooms/1`;
 const AWAY = `hops ${AWAY_PATH}`;
 const PUT = `PUT hops ${AWAY_PATH}`;
+const ROOMS = `hops /homes/${HOME_ID}/rooms`;
+const roomsBody = [{ id: 1, name: 'Room', setting: { power: 'ON', temperature: { value: 20 } } }];
 
 const onBody = { roomId: 1, mode: 'ON', awayTemperatureCelsius: 16.5, preheatingLevel: 'BALANCE' };
 const offBody = { roomId: 1, mode: 'OFF', awayTemperatureCelsius: null, preheatingLevel: 'ECO' };
@@ -202,6 +204,30 @@ describe('set_away_temperature', () => {
     expect(result.structuredContent).toMatchObject({
       previous: { mode: 'ON', awayTemperatureCelsius: 13 },
     });
+  });
+
+  it("forgets the rooms' state, whose away target follows this setting", async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(AWAY, onBody);
+    tado.state.fixtures.set(ROOMS, roomsBody);
+    await call('get_room_state', {});
+    const before = tado.state.apiCalls;
+    expect(
+      (await call('set_away_temperature', { roomId: 1, mode: 'ON', temperatureCelsius: 15 }))
+        .isError,
+    ).toBeFalsy();
+    await call('get_room_state', {});
+    expect(tado.state.apiCalls).toBe(before + 3);
+  });
+
+  it('explains a refused OFF without suggesting a temperature', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(AWAY, onBody);
+    tado.state.fixtures.set(PUT, new Response('{"errors":[]}', { status: 422 }));
+    const result = await call('set_away_temperature', { roomId: 1, mode: 'OFF' });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toMatch(/refused turning the away temperature off/);
+    expect(JSON.stringify(result.content)).not.toMatch(/half degree/);
   });
 
   it('checks the input before calling tado', async () => {

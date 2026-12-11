@@ -6,6 +6,8 @@ import { audits, connect, expectNoSecrets } from './harness.js';
 const HOLIDAY_PATH = `/homes/${HOME_ID}/settings/holidayMode`;
 const HOLIDAY = `hops ${HOLIDAY_PATH}`;
 const PATCH = `PATCH hops ${HOLIDAY_PATH}`;
+const ROOMS = `hops /homes/${HOME_ID}/rooms`;
+const roomsBody = [{ id: 1, name: 'Room', setting: { power: 'ON', temperature: { value: 20 } } }];
 
 const roomSettings = { awayTemperature: 12.5, preheating: 'OFF' };
 const hotWaterSettings = { power: 'OFF' };
@@ -216,6 +218,36 @@ describe('set_holiday_mode', () => {
     expect(tado.state.apiCalls).toBe(5);
   });
 
+  it("forgets the rooms' state, which a holiday starting or ending changes", async () => {
+    const { call, tado } = await connect();
+    applyWrites(tado, off);
+    tado.state.fixtures.set(ROOMS, roomsBody);
+    await call('get_room_state', {});
+    const before = tado.state.apiCalls;
+    expect((await call('set_holiday_mode', { enabled: true })).isError).toBeFalsy();
+    await call('get_room_state', {});
+    // Read, PATCH, read-back, then the rooms again.
+    expect(tado.state.apiCalls).toBe(before + 4);
+  });
+
+  it('suggests turning it off with the old dates to undo a holiday that had ended', async () => {
+    const { call, tado } = await connect();
+    applyWrites(tado, {
+      ...booked,
+      startDate: '2020-01-01T08:00:00Z',
+      endDate: '2020-01-02T08:00:00Z',
+    });
+    const result = await call('set_holiday_mode', {
+      enabled: true,
+      start: '2030-08-01T08:00',
+      end: '2030-08-02T08:00',
+    });
+    expect(result.isError).toBeFalsy();
+    expect(JSON.stringify(result.structuredContent)).toMatch(
+      /enabled false, start 2020-01-01T08:00/,
+    );
+  });
+
   it('keeps the stored start when only the end changes', async () => {
     const { call, tado } = await connect();
     applyWrites(tado, booked);
@@ -277,6 +309,9 @@ describe('set_holiday_mode', () => {
     };
     await bad({ enabled: true, start: '2030-08-01T08:15', end: '2030-08-02T08:00' }, /half hour/);
     await bad({ enabled: true, start: '2030-02-30T08:00', end: '2030-03-02T08:00' }, /valid/);
+    // Impossible hours and months are input errors, not failures inside the time-zone maths.
+    await bad({ enabled: true, start: '2030-08-01T25:00', end: '2030-08-02T08:00' }, /valid/);
+    await bad({ enabled: true, start: '2030-13-01T08:00', end: '2031-01-02T08:00' }, /valid/);
     await bad({ enabled: true, start: 'tomorrow' }, /YYYY-MM-DDTHH:MM/);
     expect(tado.state.apiCalls).toBe(0);
 

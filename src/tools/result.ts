@@ -89,6 +89,13 @@ export async function runTool(
             'not_found',
           );
         case 'rate_limited': {
+          if (!error.dailyQuota) {
+            return errorResult(
+              'tado is asking for fewer calls to this service right now. Try again later' +
+                (write ? '; nothing was changed.' : '.'),
+              'quota',
+            );
+          }
           const wait =
             error.retryAfterSeconds === undefined || error.retryAfterSeconds <= 0
               ? 'later'

@@ -260,6 +260,9 @@ describe('add_energy_tariff', () => {
     tado.state.fixtures.set(TARIFFS, rateLimited());
     const refused = await call('get_energy_tariffs');
     expect(refused.isError).toBe(true);
+    // Not described as the daily quota, which get_api_usage would show as fine.
+    expect(JSON.stringify(refused.content)).toMatch(/fewer calls to this service/);
+    expect(JSON.stringify(refused.content)).not.toMatch(/get_api_usage/);
     // A 429 from energy-insights neither blocks nor overwrites the tado quota.
     expect(quota.blockedForSeconds(session.accountKey)).toBe(0);
     tado.state.fixtures.set(DHW, dhwBody);
@@ -314,6 +317,15 @@ describe('delete_energy_tariff', () => {
     await call('get_energy_tariffs');
     expect(tado.state.apiCalls).toBe(3);
     expectNoSecrets(lines, ['6.37', OLD_TARIFF]);
+  });
+
+  it("matches an id in any case and deletes it under tado's own spelling", async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(TARIFFS, tariffsBody);
+    const result = await call('delete_energy_tariff', { tariffId: NEW_TARIFF.toUpperCase() });
+    expect(result.isError).toBeFalsy();
+    expect(tado.state.writes[0]?.path).toBe(`${TARIFFS_PATH}/${NEW_TARIFF}`);
+    expect(tado.state.apiCalls).toBe(2);
   });
 
   it('round-trips previous through add_energy_tariff', async () => {
