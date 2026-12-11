@@ -151,14 +151,24 @@ export const awayTools: ToolModule = {
               ) {
                 throw new TadoError(
                   'invalid',
-                  `tado refused this away setting (${error.status}). Try a whole or half degree; ` +
-                    'nothing was changed.',
+                  mode === 'OFF'
+                    ? `tado refused turning the away temperature off (${error.status}); nothing ` +
+                        'was changed. Set it in the tado app instead.'
+                    : `tado refused this away setting (${error.status}). Try a whole or half ` +
+                        'degree; nothing was changed.',
                 );
               }
               throw error;
             } finally {
               // Forget even after a failure, which may have landed; a quota refusal sent nothing.
-              if (!refusedForQuota) forget(context, ['awaySettings', awayKey(home.id, roomId)]);
+              // While the home is away the room's target follows this setting, so its state too.
+              if (!refusedForQuota) {
+                forget(
+                  context,
+                  ['awaySettings', awayKey(home.id, roomId)],
+                  ['roomState', `rooms:${home.id}`],
+                );
+              }
             }
 
             const { asOf, ...stale } = freshness(current);

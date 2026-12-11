@@ -210,6 +210,25 @@ describe('set_hot_water_schedule', () => {
     expectNoSecrets(lines, ['06:30']);
   });
 
+  it('explains a 400 like a 422', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(SCHEDULE, scheduleBody);
+    tado.state.fixtures.set(WRITE, new Response('{"errors":[]}', { status: 400 }));
+    const result = await call('set_hot_water_schedule', { day: 'MONDAY', blocks: BLOCKS });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toMatch(/refused this hot water schedule \(400\)/);
+  });
+
+  it('keeps the cached schedule when tado refuses the write for quota', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(SCHEDULE, scheduleBody);
+    tado.state.fixtures.set(WRITE, rateLimited());
+    const result = await call('set_hot_water_schedule', { day: 'MONDAY', blocks: BLOCKS });
+    expect(result.isError).toBe(true);
+    await call('get_hot_water_schedule');
+    expect(tado.state.apiCalls).toBe(2);
+  });
+
   it('reports a used-up quota without writing', async () => {
     const { call, tado } = await connect();
     tado.state.fixtures.set(SCHEDULE, rateLimited);

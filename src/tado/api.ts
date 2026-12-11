@@ -163,6 +163,7 @@ export class TadoApi {
       case 429:
         throw new TadoError('rate_limited', 'tado API quota used up', {
           retryAfterSeconds: quotaHost ? this.#quota.blockedForSeconds(this.#account) : undefined,
+          dailyQuota: quotaHost,
         });
       default:
         this.#logger.warn('tado call failed', { host, method, status: res.status });

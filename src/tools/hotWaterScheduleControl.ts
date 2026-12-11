@@ -141,6 +141,7 @@ export const hotWaterScheduleControlTools: ToolModule = {
               );
             }
 
+            let refusedForQuota = false;
             try {
               await context.tado.send(
                 'PUT',
@@ -149,22 +150,28 @@ export const hotWaterScheduleControlTools: ToolModule = {
                 body(day, blocks),
               );
             } catch (error) {
-              if (isTadoError(error, 'rejected') && error.status === 422) {
+              refusedForQuota = isTadoError(error, 'rate_limited');
+              if (
+                isTadoError(error, 'rejected') &&
+                (error.status === 400 || error.status === 422)
+              ) {
                 throw new TadoError(
                   'invalid',
-                  'tado refused this hot water schedule (422). Check the times; the schedule ' +
-                    'was not changed.',
+                  `tado refused this hot water schedule (${error.status}). Check the times; the ` +
+                    'schedule was not changed.',
                 );
               }
               throw error;
             } finally {
-              // Forget even after a failure: the write may have landed. The state's
-              // SCHEDULE_ON/OFF and next change follow the schedule, so forget it too.
-              forget(
-                context,
-                ['schedule', hotWaterScheduleKey(home.id)],
-                ['hotWater', `dhw:${home.id}`],
-              );
+              // Forget even after a failure: the write may have landed (a quota refusal sent
+              // nothing). The state's SCHEDULE_ON/OFF and next change follow the schedule too.
+              if (!refusedForQuota) {
+                forget(
+                  context,
+                  ['schedule', hotWaterScheduleKey(home.id)],
+                  ['hotWater', `dhw:${home.id}`],
+                );
+              }
             }
 
             const { asOf, ...stale } = freshness(current);

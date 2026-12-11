@@ -43,7 +43,10 @@ Node 22 and 24, and builds and starts the Docker image. `deploy.yml` (owned sepa
    (replaces a schedule, turns everything off, deletes an entry), call `context.tado.send`, pass
    `{ write: true }` to `runTool`, return the previous state so the change can be undone, default
    to ending at the next schedule change where there is one, and `forget()` the cache entries they
-   change instead of refetching. Never retry a write.
+   change instead of refetching (including state the write changes indirectly, such as room
+   targets after holiday or away changes). Never retry a write. The one exception is
+   `identify_device`, which falls back once to GraphQL when hops answers 404/405: identifying
+   blinks a light, so a second request is harmless.
 2. **No credentials stored or logged.** There is no Basic auth: tado tokens rotate, so the only way
    in is a bearer token from our OAuth server (`src/oauth/`). A new `McpServer`, transport and
    `TadoApi` per HTTP request.
@@ -67,7 +70,9 @@ Node 22 and 24, and builds and starts the Docker image. `deploy.yml` (owned sepa
    URL checked to stay under its base, ids validated with `id()` before they go into a path.
 4. **Budget tado calls.** Standard accounts get 100 calls a day, shared with every app on the
    account. Every response's `ratelimit` headers go to `QuotaTracker`; after a 429 or `r=0`,
-   `TadoApi` refuses to call until the refill time. Prefer bulk endpoints (hops `rooms` returns all
+   `TadoApi` refuses to call until the refill time. Energy IQ and GraphQL are kept out of the
+   quota (their limits are unknown); their 429s are reported as "fewer calls to this service",
+   not as the daily quota. Prefer bulk endpoints (hops `rooms` returns all
    rooms in one call), cache with lifetimes scaled to the quota, never fan out over rooms.
 5. **Tools never say tado in their names.** Generic, task-shaped names (`get_room_state`).
 6. **Allow-list.** `ALLOWED_USERS` holds tado account emails (lower-cased). Checked at sign-in,
