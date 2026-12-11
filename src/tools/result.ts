@@ -22,6 +22,17 @@ export const WRITE: ToolAnnotations = {
   openWorldHint: true,
 };
 
+/**
+ * Annotations for write tools that add an entry (undone by deleting it). Not idempotent: a repeat
+ * adds a second entry.
+ */
+export const WRITE_ADD: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: true,
+};
+
 /** Annotations for write tools that are harder to undo (replacing a schedule, all rooms off). */
 export const WRITE_DESTRUCTIVE: ToolAnnotations = {
   readOnlyHint: false,

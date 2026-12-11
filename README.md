@@ -43,6 +43,12 @@ Write tools (they change your heating; MCP clients ask before calling them):
 | `set_temperature_offset` | Correct a valve's or sensor's reading by −9.9 to 9.9 °C; returns the old offset to undo.                 |
 | `set_child_lock`         | Lock or unlock a radiator valve's buttons; returns the old lock to undo.                                 |
 | `set_holiday_mode`       | Book, change or cancel holiday mode (local times, half-hour steps); reads it back to confirm it saved.   |
+| `get_energy_tariffs`     | Energy IQ tariffs (gas/electricity price per m³ or kWh, in pence/cents) with their dates.                |
+| `get_meter_readings`     | Energy IQ meter readings entered for the home, newest first.                                             |
+| `add_energy_tariff`      | Add an Energy IQ tariff (price per m³ or kWh from a start date); undo with `delete_energy_tariff`.       |
+| `delete_energy_tariff`   | Delete an Energy IQ tariff; returns it so it can be added back.                                          |
+| `add_meter_reading`      | Add a meter reading (today by default, never in the future); undo with `delete_meter_reading`.           |
+| `delete_meter_reading`   | Delete a meter reading; returns it so it can be added back.                                              |
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling

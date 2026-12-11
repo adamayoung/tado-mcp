@@ -31,12 +31,17 @@ export function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 }
 
-/** Checks a YYYY-MM-DD is a real date and not in the future for the home. */
-export function checkDate(date: string, today: string): void {
+/** Checks a YYYY-MM-DD is a real calendar date (not 2026-02-30). */
+export function checkRealDate(date: string): void {
   const parsed = new Date(`${date}T00:00:00Z`);
   if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
     throw new TadoError('invalid', `${date} is not a valid date. Use YYYY-MM-DD.`);
   }
+}
+
+/** Checks a YYYY-MM-DD is a real date and not in the future for the home. */
+export function checkDate(date: string, today: string): void {
+  checkRealDate(date);
   if (date > today) {
     throw new TadoError('invalid', `${date} is in the future for this home (today is ${today}).`);
   }

@@ -1,13 +1,13 @@
 /**
- * A fake tado (login.tado.com, my.tado.com, hops.tado.com and minder.tado.com) behind `fetch`,
- * for tests.
+ * A fake tado (login.tado.com, my.tado.com, hops.tado.com, minder.tado.com and
+ * energy-insights.tado.com) behind `fetch`, for tests.
  *
  * Writes (any method but GET) are recorded in `state.writes` and answer 204 unless a fixture keyed
  * `"<METHOD> <host> <path>"` says otherwise.
  *
  * Data endpoints answer from `state.fixtures`, keyed `"<host> <path>"`, e.g.
  * `"hops /homes/1234/rooms"`, `"my /api/v2/homes/1234/weather"` or
- * `"minder /v1/homes/1234/runningTimes"`. A fixture is the JSON body, or a
+ * `"minder /v1/homes/1234/runningTimes"` or `"energy /api/homes/1234/tariffs"`. A fixture is the JSON body, or a
  * function of the URL returning a body, or a `Response` to send as is. `/me` and `/homes/{id}`
  * are built in.
  */
@@ -42,10 +42,10 @@ export function fakeTado(options: FakeTadoOptions = {}) {
     expiresIn: 599,
     /** Data answers, by `"<host> <path>"`. */
     fixtures: new Map<string, unknown>(),
-    /** Paths requested from my, hops and minder, in order (host and path, no query; writes are
+    /** Paths requested from my, hops, minder and energy, in order (host and path, no query; writes are
      * prefixed with their method). */
     requests: [] as string[],
-    /** Writes sent to my, hops and minder, in order, with their parsed JSON bodies. */
+    /** Writes sent to my, hops, minder and energy, in order, with their parsed JSON bodies. */
     writes: [] as { method: string; host: string; path: string; body: unknown }[],
   };
 
@@ -129,6 +129,7 @@ export function fakeTado(options: FakeTadoOptions = {}) {
       'https://my.tado.com': 'my',
       'https://hops.tado.com': 'hops',
       'https://minder.tado.com': 'minder',
+      'https://energy-insights.tado.com': 'energy',
     };
     const host = hosts[url.origin];
     if (host !== undefined) {

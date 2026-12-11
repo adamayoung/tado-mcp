@@ -12,12 +12,13 @@ X home; anything else comes from those sources and the tests' fixtures follow th
 Every base URL lives in `src/tado/urls.ts`. `TadoApi` only calls these, over HTTPS, with
 `redirect: 'error'`, and checks each built URL stays under its base.
 
-| Host                             | `TadoApi` host | What for                                                                         |
-| -------------------------------- | -------------- | -------------------------------------------------------------------------------- |
-| `https://login.tado.com/oauth2/` | (`auth.ts`)    | Device-code sign-in and token refresh                                            |
-| `https://my.tado.com/api/v2/`    | `my`           | `/me`, home details, presence, weather, phones, day reports (shared with v3+)    |
-| `https://hops.tado.com/`         | `hops`         | tado X only: rooms, devices, schedules, manual control, quick actions, hot water |
-| `https://minder.tado.com/v1/`    | `minder`       | Heating running times per day                                                    |
+| Host                                    | `TadoApi` host | What for                                                                         |
+| --------------------------------------- | -------------- | -------------------------------------------------------------------------------- |
+| `https://login.tado.com/oauth2/`        | (`auth.ts`)    | Device-code sign-in and token refresh                                            |
+| `https://my.tado.com/api/v2/`           | `my`           | `/me`, home details, presence, weather, phones, day reports (shared with v3+)    |
+| `https://hops.tado.com/`                | `hops`         | tado X only: rooms, devices, schedules, manual control, quick actions, hot water |
+| `https://minder.tado.com/v1/`           | `minder`       | Heating running times per day                                                    |
+| `https://energy-insights.tado.com/api/` | `energy`       | Energy IQ: tariffs and meter readings (community-sourced, not verified live)     |
 
 A home is tado X when `my` `homes/{id}` answers `generation: "LINE_X"`. Sign-in keeps only those
 homes (at most 10 are checked, one call each).
@@ -71,6 +72,8 @@ same numbers (**verified**).
 | `my` `GET homes/{home}/mobileDevices`                          | `get_presence`                                     | `phones`                        |
 | `hops` `GET homes/{home}/programmer/domesticHotWater/state`    | `get_hot_water_state`, `set_hot_water`             | `hotWater`                      |
 | `hops` `GET homes/{home}/programmer/domesticHotWater/schedule` | `get_hot_water_schedule`, `set_hot_water_schedule` | `schedule`                      |
+| `energy` `GET homes/{home}/tariffs`                            | `get_energy_tariffs`, `delete_energy_tariff`       | `energy`                        |
+| `energy` `GET homes/{home}/meterReadings`                      | `get_meter_readings`, `delete_meter_reading`       | `energy`                        |
 
 ### Writes
 
@@ -96,6 +99,10 @@ update this table.
 | `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`        | `set_hot_water` boost                       | yes      |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`              | `set_hot_water` stop_boost, resume_schedule | yes      |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/manualControl` `{setpoint}`  | `set_hot_water` setpoint                    | no       |
+| `energy` `POST homes/{home}/tariffs`                                               | `add_energy_tariff`                         | no       |
+| `energy` `DELETE homes/{home}/tariffs/{tariffId}`                                  | `delete_energy_tariff`                      | no       |
+| `energy` `POST homes/{home}/meterReadings`                                         | `add_meter_reading`                         | no       |
+| `energy` `DELETE homes/{home}/meterReadings/{readingId}`                           | `delete_meter_reading`                      | no       |
 
 Body shapes:
 
@@ -132,6 +139,33 @@ roomSettings, hotWaterSettings }` (ISO times in UTC), or `{}` when no holiday wa
   server limit is unknown. `roomsAndDevices` devices carry `temperatureAsMeasured` and
   `temperatureOffset` (VA04, SU04) and `childLockEnabled` (VA04). Serials are validated with
   `serial()` before they go into a path. Not yet verified live.
+
+### Energy IQ (community-sourced, not verified live)
+
+Energy IQ is tado's gas or electricity cost tracking, worked out from the meter readings and
+tariffs the user enters. It lives on its own host, `energy-insights.tado.com/api/`. Sources:
+`mattdavis90/node-tado-client` (`src/base.ts`), `rleatherb/ha-tado-x-enhanced`
+(`custom_components/tado_x/api.py`) and `HeeroML/ha-tado-x` `docs/API.md` ("minder and Energy
+IQ"). None of it has been tried against a real home yet; confirm it the first time and update
+this section.
+
+- **Ids are strings.** Tariff and meter-reading ids are UUID strings (node-tado-client also types
+  reading ids as numbers; both are read and answered as strings). They go into paths only after
+  `opaqueId()` (`src/tado/api.ts`): letters, digits and hyphens, 1–64 characters.
+- **Two list shapes.** node-tado-client sees `{ tariffs: [...] }` and `{ readings: [...] }`;
+  ha-tado-x-enhanced treats the answers as bare lists. Both are accepted, every field leniently.
+- **Tariffs**: `{ id, homeId, unit: 'm3' | 'kWh', startDate: 'YYYY-MM-DD', endDate?,
+tariffInCents, lastUpdated }`. POST takes `{ unit, startDate, endDate?, tariffInCents }`.
+  `tariffInCents` is the price per unit in the currency's minor unit. HeeroML sends whole cents
+  (rounded half up), node-tado-client any number; the tool sends 2 decimals and, on a 400/422,
+  suggests a whole number.
+- **Meter readings**: `{ id, homeId, reading, date: 'YYYY-MM-DD' }`. POST takes `{ date,
+reading }` (a whole number) and answers the new reading with its `id`.
+- **Errors as 2xx** (HeeroML only): tado may answer a refused POST with a 2xx carrying a
+  `message` and no `id`. The tools treat that as refused (nothing saved) and never pass tado's
+  text on.
+- **Quota**: unknown whether energy-insights calls count against the daily quota; they go through
+  `TadoApi` like every other host, so its `ratelimit` headers (if any) are read.
 
 ## Quirks found in live tests
 

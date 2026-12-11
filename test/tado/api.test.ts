@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TadoApi } from '../../src/tado/api.js';
+import { opaqueId, TadoApi } from '../../src/tado/api.js';
 import { isTadoError } from '../../src/tado/errors.js';
 import { QuotaTracker } from '../../src/tado/quota.js';
 import { createLogger } from '../../src/util/logger.js';
@@ -83,5 +83,26 @@ describe('TadoApi.send', () => {
     tado.state.fixtures.set(`hops /homes/${HOME_ID}/rooms`, new Response('', { status: 200 }));
     const error: unknown = await api.get('hops', `homes/${HOME_ID}/rooms`).catch((e: unknown) => e);
     expect(isTadoError(error, 'upstream')).toBe(true);
+  });
+});
+
+describe('opaqueId', () => {
+  it('accepts UUIDs and numeric strings', () => {
+    expect(opaqueId('0b7c1a2e-1d2f-4c3b-9a8e-123456789abc')).toBe(
+      '0b7c1a2e-1d2f-4c3b-9a8e-123456789abc',
+    );
+    expect(opaqueId('42')).toBe('42');
+  });
+
+  it('refuses anything that could change the path', () => {
+    for (const bad of ['', '../x', 'a/b', 'a?b', 'a b', '%2e', 'a'.repeat(65), 'ä']) {
+      let caught: unknown;
+      try {
+        opaqueId(bad);
+      } catch (error) {
+        caught = error;
+      }
+      expect(isTadoError(caught, 'invalid'), bad).toBe(true);
+    }
   });
 });
