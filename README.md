@@ -24,6 +24,8 @@ a manual setting ends at the next schedule change by default.
 | `get_air_comfort`        | Air freshness, last open window, and each room's temperature/humidity comfort.                                                      |
 | `get_hot_water_state`    | Hot water on or off, schedule/boost/manual, setpoint and next change.                                                               |
 | `get_hot_water_schedule` | Hot water weekly ON/OFF schedule: periods per day, times on and hours on per day and week.                                          |
+| `get_energy_tariffs`     | Energy IQ tariffs (gas/electricity price per m³ or kWh, in pence/cents) with their dates.                                           |
+| `get_meter_readings`     | Energy IQ meter readings entered for the home, newest first.                                                                        |
 | `get_api_usage`          | The account's daily tado API quota: limit, calls left, when it refills.                                                             |
 
 Write tools (they change your heating; MCP clients ask before calling them):
@@ -45,9 +47,6 @@ Write tools (they change your heating; MCP clients ask before calling them):
 | `set_manual_control_default` | Set how long a by-hand change in a room lasts (next schedule change, a timer, or until resumed); returns the old setting. |
 | `identify_device`            | Make a device flash its light so you can find it. Changes nothing.                                                        |
 | `set_holiday_mode`           | Book, change or cancel holiday mode (local times, half-hour steps); reads it back to confirm it saved.                    |
-| ------------------------     | --------------------------------------------------------------------------------------------------------                  |
-| `get_energy_tariffs`         | Energy IQ tariffs (gas/electricity price per m³ or kWh, in pence/cents) with their dates.                                 |
-| `get_meter_readings`         | Energy IQ meter readings entered for the home, newest first.                                                              |
 | `add_energy_tariff`          | Add an Energy IQ tariff (price per m³ or kWh from a start date); undo with `delete_energy_tariff`.                        |
 | `delete_energy_tariff`       | Delete an Energy IQ tariff; returns it so it can be added back.                                                           |
 | `add_meter_reading`          | Add a meter reading (today by default, never in the future); undo with `delete_meter_reading`.                            |
