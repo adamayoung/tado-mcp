@@ -62,6 +62,7 @@ same numbers (**verified**).
 | `hops` `GET homes/{home}/rooms`                                | `get_room_state`, write "before"                   | `roomState`                     |
 | `hops` `GET homes/{home}/rooms/{room}/schedule`                | `get_schedule`, `set_schedule`                     | `schedule`                      |
 | `hops` `GET homes/{home}/settings/away/rooms/{room}`           | `get_away_temperature`, write "before"             | `awaySettings`                  |
+| `hops` `GET homes/{home}/settings/holidayMode`                 | `get_holiday_mode`, `set_holiday_mode`             | `holidayMode`                   |
 | `my` `GET homes/{home}/zones/{room}/dayReport?date=`           | `get_room_history`                                 | `dayReportRecent` / `Past`      |
 | `minder` `GET homes/{home}/runningTimes?from=&to=`             | `get_heating_time` (**verified**)                  | `heatingTime` / `dayReportPast` |
 | `my` `GET homes/{home}/weather`                                | `get_weather`                                      | `weather`                       |
@@ -88,9 +89,10 @@ update this table.
 | `hops` `POST homes/{home}/rooms/{room}/schedule`                                   | `set_schedule`                              | yes      |
 | `hops` `PUT homes/{home}/programmer/domesticHotWater/schedule`                     | `set_hot_water_schedule`                    | no       |
 | `hops` `PUT homes/{home}/settings/away/rooms/{room}`                               | `set_away_temperature`                      | no       |
-| `my` `PUT homes/{home}/presenceLock` `{homePresence}` / `DELETE`                   | `set_presence`                              | no       |
 | `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{temperatureOffset}` | `set_temperature_offset`                    | no       |
 | `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{childLockEnabled}`  | `set_child_lock`                            | no       |
+| `hops` `PATCH homes/{home}/settings/holidayMode`                                   | `set_holiday_mode`                          | no       |
+| `my` `PUT homes/{home}/presenceLock` `{homePresence}` / `DELETE`                   | `set_presence`                              | no       |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`        | `set_hot_water` boost                       | yes      |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`              | `set_hot_water` stop_boost, resume_schedule | yes      |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/manualControl` `{setpoint}`  | `set_hot_water` setpoint                    | no       |
@@ -114,6 +116,15 @@ preheatingLevel }`; PUT takes the same without `roomId`. Sources: `mattdavis90/n
   temperature for OFF and always sends `preheatingLevel` (e.g. `BALANCE`). An older fixture shows
   OFF with `0` and no `preheatingLevel`, so both are read leniently. The accepted temperature
   range and steps are unknown; the tool allows 5–25 °C in 0.1 °C steps. Not yet verified live.
+- **holiday mode** (needs Auto-Assist): GET answers `{ enabled, active, startDate, endDate,
+roomSettings, hotWaterSettings }` (ISO times in UTC), or `{}` when no holiday was ever set; a
+  404 is treated as "not available" (no subscription). PATCH takes only `{ enabled }`, or
+  `{ enabled, startDate, endDate }` to change dates; boundaries must be on the hour or half hour.
+  Only source: `rleatherb/ha-tado-x-enhanced` (`api.py` `get`/`set_holiday_mode`), which warns
+  that echoing the GET (with `active`) can fail silently and that tado can acknowledge a date
+  change without applying it, so `set_holiday_mode` always reads back. The same source reports
+  that tado can leave hot water OFF (not back on its schedule) after a holiday ends. The room and
+  hot water settings' shape is undocumented, so they're passed through. Not yet verified live.
 
 - **device settings**: `PATCH roomsAndDevices/devices/{serial}` with `{ temperatureOffset }` and/or
   `{ childLockEnabled }`. Sources: `HeeroML/ha-tado-x` `docs/API.md` and

@@ -16,6 +16,7 @@ a manual setting ends at the next schedule change by default.
 | `get_room_state`         | Live temperature, humidity, target, heating power, manual/boost, open window; all rooms in one call.                                |
 | `get_schedule`           | One room's weekly schedule: time blocks per day with power and target temperature.                                                  |
 | `get_away_temperature`   | One room's away setting: the temperature it's kept at while nobody is home, or off.                                                 |
+| `get_holiday_mode`       | Holiday mode: on or off, start and end (local), status (scheduled, active, ended). Needs Auto-Assist.                               |
 | `get_room_history`       | One room's day: hourly temperature and humidity, heating periods, setpoints, events.                                                |
 | `get_heating_time`       | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call.                                                  |
 | `get_weather`            | Outside temperature, solar intensity and condition at the home.                                                                     |
@@ -41,6 +42,7 @@ Write tools (they change your heating; MCP clients ask before calling them):
 | `set_away_temperature`   | Set one room's away temperature (5–25 °C) or no heating while away; returns the old setting to undo.     |
 | `set_temperature_offset` | Correct a valve's or sensor's reading by −9.9 to 9.9 °C; returns the old offset to undo.                 |
 | `set_child_lock`         | Lock or unlock a radiator valve's buttons; returns the old lock to undo.                                 |
+| `set_holiday_mode`       | Book, change or cancel holiday mode (local times, half-hour steps); reads it back to confirm it saved.   |
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling

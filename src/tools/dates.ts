@@ -92,3 +92,16 @@ export function startOfDay(date: string, timeZone: string): number {
   instant = wall - offsetMinutes(instant, timeZone) * 60_000;
   return instant;
 }
+
+/** The instant of a local wall-clock time (YYYY-MM-DDTHH:MM) in a time zone, DST included. */
+export function localInstant(wall: string, timeZone: string): number {
+  const asUtc = Date.parse(`${wall}:00Z`);
+  let instant = asUtc - offsetMinutes(asUtc, timeZone) * 60_000;
+  instant = asUtc - offsetMinutes(instant, timeZone) * 60_000;
+  return instant;
+}
+
+/** An instant as local wall-clock time (YYYY-MM-DDTHH:MM) in a time zone. */
+export function localDateTime(instant: number, timeZone: string): string {
+  return `${todayIn(timeZone, instant)}T${localTime(instant, timeZone)}`;
+}
