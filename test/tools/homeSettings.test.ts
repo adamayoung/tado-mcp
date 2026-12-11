@@ -197,7 +197,7 @@ describe('set_flow_temperature', () => {
     });
     expect(result.structuredContent).toHaveProperty('previousAsOf');
     expect(JSON.stringify(result.structuredContent)).toMatch(
-      /set_flow_temperature with maxFlowTemperatureCelsius 47 and autoAdaptation false/,
+      /set_flow_temperature with maxFlowTemperatureCelsius 47 to put it back/,
     );
     expect(tado.state.apiCalls).toBe(2);
 
@@ -295,5 +295,34 @@ describe('set_flow_temperature', () => {
     const result = await call('set_flow_temperature', { homeId: 999, autoAdaptation: true });
     expect(result.isError).toBe(true);
     expect(tado.state.apiCalls).toBe(0);
+  });
+});
+
+describe('flow temperature review fixes', () => {
+  it('re-checks a cached "no OpenTherm" answer after an hour', async () => {
+    const { call, tado, clock } = await connect();
+    tado.state.fixtures.set(FLOW, notFound());
+    await call('get_flow_temperature', {});
+    clock.now += 30 * 60_000;
+    await call('get_flow_temperature', {});
+    expect(tado.state.apiCalls).toBe(1);
+    clock.now += 31 * 60_000;
+    tado.state.fixtures.set(FLOW, flowBody);
+    const result = await call('get_flow_temperature', {});
+    expect(result.structuredContent).toMatchObject({ available: true });
+    expect(tado.state.apiCalls).toBe(2);
+  });
+
+  it('does not guess an unreported auto-adaptation in previous or undo', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(FLOW, { maxFlowTemperature: 50 });
+    const result = await call('set_flow_temperature', { autoAdaptation: true });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      previous: { maxFlowTemperatureCelsius: 50, autoAdaptation: null },
+    });
+    expect(JSON.stringify(result.structuredContent)).toMatch(
+      /did not report the previous auto-adaptation/,
+    );
   });
 });

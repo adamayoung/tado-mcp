@@ -5,7 +5,14 @@ import type { Cached, CacheKind } from '../tado/cache.js';
 import { isTadoError, TadoError } from '../tado/errors.js';
 import { jsonResult, runTool, WRITE } from './result.js';
 import { forget, freshness, homeIdInput, resolveHome, roomIdInput } from './shared.js';
-import { allDevices, type Device, loadTopology, topologyKey } from './rooms.js';
+import {
+  allDevices,
+  type Device,
+  loadTopology,
+  topologyKey,
+  UNTIL_TO_TADO,
+  untilFromTado,
+} from './rooms.js';
 import type { ToolModule } from './types.js';
 
 /** tado's own app range for a device temperature offset. */
@@ -80,20 +87,6 @@ function previousFreshness(found: Found) {
   return { previousAsOf: asOf, ...stale };
 }
 
-/** Our names for when a manual change ends, and tado's. Same words as set_room_temperature. */
-const UNTIL_TO_TADO = {
-  next_schedule_change: 'NEXT_TIME_BLOCK',
-  timer: 'TIMER',
-  until_resumed: 'MANUAL',
-} as const;
-type Until = keyof typeof UNTIL_TO_TADO;
-
-function untilFromTado(type: string | null | undefined): string | null {
-  if (type == null) return null;
-  const match = (Object.keys(UNTIL_TO_TADO) as Until[]).find((u) => UNTIL_TO_TADO[u] === type);
-  return match ?? type;
-}
-
 /**
  * tado's app answer to the identifyDevice mutation. Only `success` is read: tado's own failure
  * text is never passed on.
@@ -142,7 +135,16 @@ async function identify(
       variables: { deviceId: `${id(homeId)}:LINE_X:${serial(serialNumber)}` },
     }),
   );
-  if (answer?.data?.identifyDevice?.success !== true) {
+  const result = answer?.data?.identifyDevice;
+  if (result == null && (answer?.errors?.length ?? 0) > 0) {
+    // The request itself was refused (sign-in, permission or id format), not the device.
+    throw new TadoError(
+      'invalid',
+      'tado refused the request to make this device flash; nothing was changed. This server ' +
+        'may need updating for how tado identifies devices.',
+    );
+  }
+  if (result?.success !== true) {
     throw new TadoError(
       'invalid',
       'tado could not make this device flash. It may be offline or asleep; check it is ' +
@@ -339,10 +341,10 @@ export const deviceControlTools: ToolModule = {
           'thermostat by hand, or a change in the tado app that uses the room default) lasts: ' +
           'until the next schedule change, for durationMinutes, or until resumed. This is the ' +
           'room\'s "manual control ends" setting in the tado app; it does not change the room ' +
-          'now. list_rooms shows the current one as manualControlDefault. Ask the user before ' +
-          'calling. It stays until changed again. Answers the previous setting: pass it back ' +
-          'to undo. Costs one tado call, plus one to read the rooms when they were not read in ' +
-          'the last 5 minutes.',
+          'now. list_rooms shows the current one as manualControlDefault.until. Ask the user ' +
+          'before calling. It stays until changed again. Answers the previous setting: pass it ' +
+          'back to undo. Costs one tado call, plus one to read the rooms when they were not read ' +
+          'in the last 5 minutes.',
         inputSchema: {
           homeId: homeIdInput,
           roomId: roomIdInput,
@@ -384,12 +386,22 @@ export const deviceControlTools: ToolModule = {
             }
             const before = room.deviceManualControlTermination;
             const previousSeconds = before?.durationInSeconds;
+            const previousMinutes =
+              before?.type === 'TIMER' && previousSeconds != null
+                ? Math.round(previousSeconds / 60)
+                : undefined;
             const previous = {
               until: untilFromTado(before?.type),
-              ...(before?.type === 'TIMER' && previousSeconds != null
-                ? { durationMinutes: Math.round(previousSeconds / 60) }
-                : {}),
+              ...(previousMinutes === undefined ? {} : { durationMinutes: previousMinutes }),
             };
+            // Only a setting this tool's own inputs can express can be put back with it.
+            const restorable =
+              previous.until === 'next_schedule_change' ||
+              previous.until === 'until_resumed' ||
+              (previous.until === 'timer' &&
+                previousMinutes !== undefined &&
+                previousMinutes >= 5 &&
+                previousMinutes <= 24 * 60);
 
             const termination = {
               type: UNTIL_TO_TADO[until],
@@ -429,9 +441,11 @@ export const deviceControlTools: ToolModule = {
                 previous,
                 previousAsOf: asOf,
                 ...stale,
-                undo:
-                  'Call set_manual_control_default with previous.until (and ' +
-                  'previous.durationMinutes when it is timer) to put it back.',
+                undo: restorable
+                  ? 'Call set_manual_control_default with previous.until (and ' +
+                    'previous.durationMinutes when it is timer) to put it back.'
+                  : 'The previous setting cannot be expressed with this tool, so it cannot be ' +
+                    'put back exactly; set it in the tado app instead.',
               },
               { tadoCalls: topology.fromCache ? 1 : 2, until },
             );

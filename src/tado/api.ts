@@ -41,6 +41,12 @@ const BASES: Record<Host, string> = {
   graphql: TADO_GRAPHQL_URL,
 };
 
+/**
+ * Hosts whose answers drive the daily quota. Energy IQ and the app GraphQL API may have limits of
+ * their own (unverified), so their headers and 429s neither block nor overwrite the tado quota.
+ */
+const QUOTA_HOSTS: ReadonlySet<Host> = new Set<Host>(['my', 'hops', 'minder']);
+
 export interface TadoApiOptions {
   fetch: typeof fetch;
   /** tado access token for this request. Never logged. */
@@ -105,7 +111,8 @@ export class TadoApi {
     path: string,
     body?: unknown,
   ): Promise<unknown> {
-    const blocked = this.#quota.blockedForSeconds(this.#account);
+    const quotaHost = QUOTA_HOSTS.has(host);
+    const blocked = quotaHost ? this.#quota.blockedForSeconds(this.#account) : 0;
     if (blocked > 0) {
       throw new TadoError('rate_limited', 'tado API quota used up', {
         retryAfterSeconds: blocked,
@@ -134,7 +141,7 @@ export class TadoApi {
       this.#logger.warn('tado unreachable', { host, method, error });
       throw new TadoError('upstream', 'Could not reach tado');
     }
-    this.#quota.record(this.#account, res.status, res.headers);
+    if (quotaHost) this.#quota.record(this.#account, res.status, res.headers);
     this.#logger.debug('tado call', { host, method, status: res.status });
 
     if (res.ok) {
@@ -155,7 +162,7 @@ export class TadoApi {
         throw new TadoError('not_found', 'tado has no such item');
       case 429:
         throw new TadoError('rate_limited', 'tado API quota used up', {
-          retryAfterSeconds: this.#quota.blockedForSeconds(this.#account),
+          retryAfterSeconds: quotaHost ? this.#quota.blockedForSeconds(this.#account) : undefined,
         });
       default:
         this.#logger.warn('tado call failed', { host, method, status: res.status });

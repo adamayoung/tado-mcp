@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addDays, todayIn } from '../../src/tools/dates.js';
 import { HOME_ID } from '../fakeTado.js';
-import { rateLimited } from './fixtures.js';
+import { DHW, dhwBody, rateLimited } from './fixtures.js';
 import { audits, connect, expectNoSecrets } from './harness.js';
 
 const TARIFFS_PATH = `/api/homes/${HOME_ID}/tariffs`;
@@ -129,6 +129,7 @@ describe('get_energy_tariffs', () => {
     const { call, tado } = await connect();
     const missing = await call('get_energy_tariffs');
     expect(missing.isError).toBe(true);
+    expect(JSON.stringify(missing.content)).toMatch(/no Energy IQ data for this home/);
     tado.state.fixtures.set(TARIFFS, { tariffs: 'none' });
     const odd = await call('get_energy_tariffs');
     expect(odd.isError).toBe(true);
@@ -254,18 +255,30 @@ describe('add_energy_tariff', () => {
     expect(tado.state.apiCalls).toBe(3);
   });
 
-  it('sends nothing when the quota is used up', async () => {
-    const { call, tado } = await connect();
+  it("keeps Energy IQ's own rate limits apart from the tado quota", async () => {
+    const { call, tado, quota, session, clock } = await connect();
     tado.state.fixtures.set(TARIFFS, rateLimited());
-    await call('get_energy_tariffs');
+    const refused = await call('get_energy_tariffs');
+    expect(refused.isError).toBe(true);
+    // A 429 from energy-insights neither blocks nor overwrites the tado quota.
+    expect(quota.blockedForSeconds(session.accountKey)).toBe(0);
+    tado.state.fixtures.set(DHW, dhwBody);
+    expect((await call('get_hot_water_state')).isError).toBeFalsy();
+
+    // And a used-up tado quota does not stop Energy IQ calls.
+    tado.state.fixtures.set(DHW, rateLimited());
+    clock.now += 20 * 60_000;
+    await call('get_hot_water_state', {});
+    expect(quota.blockedForSeconds(session.accountKey)).toBeGreaterThan(0);
+    tado.state.fixtures.delete(TARIFFS);
+    tado.state.fixtures.set(TARIFFS, { tariffs: [] });
     const result = await call('add_energy_tariff', {
       unit: 'kWh',
       pricePerUnit: 6.5,
       startDate: '2026-12-01',
     });
-    expect(result.isError).toBe(true);
-    expect(JSON.stringify(result.content)).toMatch(/quota/);
-    expect(tado.state.writes).toEqual([]);
+    expect(result.isError).toBeFalsy();
+    expect(tado.state.writes).toHaveLength(1);
   });
 });
 
@@ -347,6 +360,41 @@ describe('delete_energy_tariff', () => {
     expect(result.isError).toBeFalsy();
     expect(tado.state.writes).toHaveLength(1);
     expect(tado.state.apiCalls).toBe(3);
+  });
+
+  it('re-reads a list older than 5 minutes, so previous is current', async () => {
+    const { call, tado, clock } = await connect();
+    tado.state.fixtures.set(TARIFFS, tariffsBody);
+    await call('get_energy_tariffs');
+    clock.now += 10 * 60_000;
+    const changed = tariffs.map((t) => (t.id === NEW_TARIFF ? { ...t, tariffInCents: 6.2 } : t));
+    tado.state.fixtures.set(TARIFFS, { tariffs: changed });
+    const result = await call('delete_energy_tariff', { tariffId: NEW_TARIFF });
+    expect(result.structuredContent).toMatchObject({ previous: { pricePerUnit: 6.2 } });
+    expect(tado.state.apiCalls).toBe(3);
+  });
+
+  it('says an entry is already gone when the DELETE finds nothing', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(TARIFFS, tariffsBody);
+    tado.state.fixtures.set(
+      `DELETE energy ${TARIFFS_PATH}/${NEW_TARIFF}`,
+      new Response('{}', { status: 404 }),
+    );
+    const result = await call('delete_energy_tariff', { tariffId: NEW_TARIFF });
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toMatch(/already deleted/);
+  });
+
+  it('answers dates as YYYY-MM-DD even when tado sends date-times', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(TARIFFS, [
+      { id: OLD_TARIFF, unit: 'm3', startDate: '2026-01-01T00:00:00Z', tariffInCents: 80 },
+    ]);
+    const result = await call('get_energy_tariffs');
+    expect(result.structuredContent).toMatchObject({
+      tariffs: [{ startDate: '2026-01-01', endDate: null }],
+    });
   });
 
   it('refuses ids that could change the path before calling tado', async () => {
@@ -555,5 +603,15 @@ describe('delete_meter_reading', () => {
     const result = await call('delete_meter_reading', { readingId: READING_A });
     expect(result.isError).toBe(true);
     expect(tado.state.writes).toEqual([]);
+  });
+});
+
+describe('delete_meter_reading undo', () => {
+  it('says when a reading cannot be added back exactly', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(READINGS, [{ id: READING_A, reading: 123.4, date: '2026-11-01' }]);
+    const result = await call('delete_meter_reading', { readingId: READING_A });
+    expect(result.isError).toBeFalsy();
+    expect(JSON.stringify(result.structuredContent)).toMatch(/not a whole number/);
   });
 });

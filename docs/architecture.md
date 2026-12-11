@@ -122,8 +122,10 @@ So the server mirrors tado's rotation one for one:
 Standard accounts get 100 tado calls a day, shared with every app on the account, so budget is
 the main design constraint:
 
-- `TadoApi` passes every response's `ratelimit` headers to `QuotaTracker`. After a 429 or `r=0`
-  it refuses to call until the refill time (`rate_limited` error), without touching tado.
+- `TadoApi` passes every my, hops and minder response's `ratelimit` headers to `QuotaTracker`.
+  After a 429 or `r=0` it refuses to call those hosts until the refill time (`rate_limited`
+  error), without touching tado. Energy IQ and the app GraphQL API are kept out of it: whether
+  they share the quota is unverified.
 - `TadoCache` holds tado answers per account with lifetimes per `CacheKind` (`LIFETIMES`): one for
   the standard quota and a shorter one for a subscription. Concurrent requests for the same entry
   share one call. When the quota is used up, an expired entry is served with `stale: true`.
