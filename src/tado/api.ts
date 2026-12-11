@@ -2,7 +2,13 @@ import { z } from 'zod';
 import type { Logger } from '../util/logger.js';
 import { TadoError } from './errors.js';
 import type { QuotaTracker } from './quota.js';
-import { TADO_ENERGY_URL, TADO_HOPS_URL, TADO_MINDER_URL, TADO_MY_API_URL } from './urls.js';
+import {
+  TADO_ENERGY_URL,
+  TADO_GRAPHQL_URL,
+  TADO_HOPS_URL,
+  TADO_MINDER_URL,
+  TADO_MY_API_URL,
+} from './urls.js';
 
 const TIMEOUT_MS = 15_000;
 
@@ -23,7 +29,7 @@ export const HomeResponse = z.object({
 });
 export type HomeDetails = z.infer<typeof HomeResponse>;
 
-type Host = 'my' | 'hops' | 'minder' | 'energy';
+type Host = 'my' | 'hops' | 'minder' | 'energy' | 'graphql';
 
 export type WriteMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -32,6 +38,7 @@ const BASES: Record<Host, string> = {
   hops: TADO_HOPS_URL,
   minder: TADO_MINDER_URL,
   energy: TADO_ENERGY_URL,
+  graphql: TADO_GRAPHQL_URL,
 };
 
 export interface TadoApiOptions {

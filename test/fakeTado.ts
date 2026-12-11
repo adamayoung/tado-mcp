@@ -130,6 +130,7 @@ export function fakeTado(options: FakeTadoOptions = {}) {
       'https://hops.tado.com': 'hops',
       'https://minder.tado.com': 'minder',
       'https://energy-insights.tado.com': 'energy',
+      'https://ext.api.tado.com': 'graphql',
     };
     const host = hosts[url.origin];
     if (host !== undefined) {

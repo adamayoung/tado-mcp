@@ -3,8 +3,8 @@
 MCP server for tado X smart heating, served over the MCP Streamable HTTP transport. TypeScript,
 ESM, Node >= 22, official `@modelcontextprotocol/sdk`, Express 5, zod 4, vitest. Modelled on
 `adamayoung/smartmeter-mcp` and `adamayoung/icloud-mcp` (same auth, deploy and tool patterns).
-16 read tools and 17 write tools, all shipped; `docs/tado-api.md` says which are verified
-live (the Energy IQ tools in `energy.ts` are not yet).
+16 read tools and 19 write tools, all shipped; `docs/tado-api.md` says which are verified
+live.
 
 ## Docs and skills
 
@@ -84,9 +84,10 @@ Full notes, endpoint by endpoint, in `docs/tado-api.md`. In short:
 - tado X uses `hops.tado.com/homes/{id}/...` (rooms, roomsAndDevices, schedules, manualControl,
   quickActions, airComfort, programmer/domesticHotWater) and `my.tado.com/api/v2/` (`/me`,
   `/homes/{id}` with `generation: LINE_X`, state, presenceLock, weather, mobileDevices,
-  `zones/{room}/dayReport`), plus `minder.tado.com/v1/homes/{id}/runningTimes` for heating time
+  `zones/{room}/dayReport`), plus `minder.tado.com/v1/homes/{id}/runningTimes` for heating time,
   and `energy-insights.tado.com/api/homes/{id}/` (`tariffs`, `meterReadings`) for Energy IQ
-  (community-sourced; string ids go into paths through `opaqueId()`).
+  (community-sourced; string ids go into paths through `opaqueId()`),
+  and `ext.api.tado.com/apps/graphql` only for `identify_device`'s fallback.
   hops room ids, my `zones/{id}` and minder `zones[].id` are the same numbers.
 - Community references: `github.com/HeeroML/ha-tado-x` `docs/API.md`,
   `github.com/banter240/tado_hijack` `docs/tadox_api_collection.json`.
@@ -126,8 +127,9 @@ src/tools/            index.ts (defaultToolModules), types.ts (ToolModule), resu
                       boost_heating, turn_off_heating), scheduleControl.ts (set_schedule),
                       hotWaterScheduleControl.ts (set_hot_water_schedule),
                       presenceControl.ts (set_presence, set_hot_water), deviceControl.ts
-                      (set_temperature_offset, set_child_lock)
-test/                 mirrors src; test/fakeTado.ts fakes login, my, hops, minder and energy over fetch
+                      (set_temperature_offset, set_child_lock, set_manual_control_default,
+                      identify_device)
+test/                 mirrors src; test/fakeTado.ts fakes login, my, hops, minder, energy and graphql over fetch
                       (data from state.fixtures keyed `"<host> <path>"`; writes land in
                       state.writes and answer 204 unless a `"<METHOD> <host> <path>"` fixture
                       says otherwise); test/tools/harness.ts connects an MCP client
