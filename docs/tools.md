@@ -28,6 +28,9 @@ tado data carries `asOf`, plus `stale: true` when the quota ran out and a cached
 
 Notes:
 
+- `list_rooms` gives each device's `serialNumber` (the id the device writes take), firmware, and
+  for valves and sensors `measuredCelsius` (the device's own reading, as of `asOf`, so possibly
+  hours old), `offsetCelsius` and `childLock`.
 - `get_room_state` returns every room from one call; ask for all rooms rather than one at a time.
 - `get_room_history` trims tado's day report (which starts ~23:45 the day before) to the local day
   and returns hourly temperature and humidity, heating periods, setpoints and events.
@@ -41,22 +44,24 @@ Every write: annotated `WRITE` or `WRITE_DESTRUCTIVE`, `runTool(..., { write: tr
 the cache entries it changed (also after a failed write, which may have landed, but not after a
 quota refusal, which sent nothing), and returns the previous state plus how to undo it.
 `set_schedule` re-reads a schedule cached more than 5 minutes ago, and refuses to write when the
-current day couldn't be passed back as an undo. `set_away_temperature` also re-reads after 5
-minutes, and sends back the room's current `preheatingLevel` unchanged. Presence writes forget room state too (away
+current day couldn't be passed back as an undo. `set_away_temperature`, `set_temperature_offset` and `set_child_lock` also
+re-read after 5 minutes; `set_away_temperature` sends back the room's current `preheatingLevel` unchanged. Presence writes forget room state too (away
 temperatures change every room). Hot water `setpoint` and manual presence are the exceptions to
 "ends at the next schedule change": they hold until changed back.
 
-| Tool                   | Annotation          | What it sends                                                                                                      | Undo                                                               |
-| ---------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `set_room_temperature` | `WRITE`             | manualControl; `until` next_schedule_change (default), timer + `durationMinutes`, or until_resumed; 5–30 °C or off | the `undo` hint: `resume_schedule`, or the previous override again |
-| `resume_schedule`      | `WRITE`             | DELETE manualControl (one room) or quickActions/resumeSchedule (all)                                               | set the `previous` rooms again                                     |
-| `set_open_window`      | `WRITE`             | openWindow POST (only after tado detected one) / DELETE                                                            | the opposite `active`                                              |
-| `boost_heating`        | `WRITE`             | quickActions/boost: every room, 30 min (no per-room boost on tado X)                                               | `resume_schedule` without `roomId`                                 |
-| `turn_off_heating`     | `WRITE_DESTRUCTIVE` | quickActions/allOff, until resumed                                                                                 | `resume_schedule` without `roomId`                                 |
-| `set_schedule`         | `WRITE_DESTRUCTIVE` | one whole day of one room, 00:00–24:00, 1–20 blocks, 0.1 °C steps                                                  | call again with `previousBlocks`                                   |
-| `set_away_temperature` | `WRITE`             | away settings PUT `{mode, awayTemperatureCelsius, preheatingLevel}`; 5–25 °C, 0.1 °C steps, or OFF                 | call again with `previous`                                         |
-| `set_presence`         | `WRITE`             | presenceLock PUT HOME/AWAY, or DELETE for auto (needs Auto-Assist)                                                 | set the `previous` mode/presence                                   |
-| `set_hot_water`        | `WRITE`             | boost (60 min), stop_boost (= resumeSchedule), setpoint (manualControl), resume_schedule                           | the `undo` hint in the answer                                      |
+| Tool                     | Annotation          | What it sends                                                                                                      | Undo                                                               |
+| ------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `set_room_temperature`   | `WRITE`             | manualControl; `until` next_schedule_change (default), timer + `durationMinutes`, or until_resumed; 5–30 °C or off | the `undo` hint: `resume_schedule`, or the previous override again |
+| `resume_schedule`        | `WRITE`             | DELETE manualControl (one room) or quickActions/resumeSchedule (all)                                               | set the `previous` rooms again                                     |
+| `set_open_window`        | `WRITE`             | openWindow POST (only after tado detected one) / DELETE                                                            | the opposite `active`                                              |
+| `boost_heating`          | `WRITE`             | quickActions/boost: every room, 30 min (no per-room boost on tado X)                                               | `resume_schedule` without `roomId`                                 |
+| `turn_off_heating`       | `WRITE_DESTRUCTIVE` | quickActions/allOff, until resumed                                                                                 | `resume_schedule` without `roomId`                                 |
+| `set_schedule`           | `WRITE_DESTRUCTIVE` | one whole day of one room, 00:00–24:00, 1–20 blocks, 0.1 °C steps                                                  | call again with `previousBlocks`                                   |
+| `set_away_temperature`   | `WRITE`             | away settings PUT `{mode, awayTemperatureCelsius, preheatingLevel}`; 5–25 °C, 0.1 °C steps, or OFF                 | call again with `previous`                                         |
+| `set_temperature_offset` | `WRITE`             | device PATCH `{temperatureOffset}`; −9.9 to 9.9 °C, 0.1 °C steps; valves and sensors only                          | call again with `previous.offsetCelsius`                           |
+| `set_child_lock`         | `WRITE`             | device PATCH `{childLockEnabled}`; valves only                                                                     | call again with `previous.childLock`                               |
+| `set_presence`           | `WRITE`             | presenceLock PUT HOME/AWAY, or DELETE for auto (needs Auto-Assist)                                                 | set the `previous` mode/presence                                   |
+| `set_hot_water`          | `WRITE`             | boost (60 min), stop_boost (= resumeSchedule), setpoint (manualControl), resume_schedule                           | the `undo` hint in the answer                                      |
 
 Audit `details` hold counts and flags only (`tadoCalls`, `allRooms`, `off`, `until`, `action`),
 never ids, temperatures or presence.

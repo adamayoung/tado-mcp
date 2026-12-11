@@ -9,35 +9,37 @@ a manual setting ends at the next schedule change by default.
 
 ## Tools
 
-| Tool                     | What it does                                                                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `list_homes`             | tado X homes on the account, with a `homeId` for the other tools. No tado calls.                     |
-| `list_rooms`             | Rooms with a `roomId`, their devices (model, connection, battery) and the bridge.                    |
-| `get_room_state`         | Live temperature, humidity, target, heating power, manual/boost, open window; all rooms in one call. |
-| `get_schedule`           | One room's weekly schedule: time blocks per day with power and target temperature.                   |
-| `get_away_temperature`   | One room's away setting: the temperature it's kept at while nobody is home, or off.                  |
-| `get_room_history`       | One room's day: hourly temperature and humidity, heating periods, setpoints, events.                 |
-| `get_heating_time`       | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call.                   |
-| `get_weather`            | Outside temperature, solar intensity and condition at the home.                                      |
-| `get_presence`           | Home or away, auto (geofencing) or manual, and which tracked phones are home.                        |
-| `get_air_comfort`        | Air freshness, last open window, and each room's temperature/humidity comfort.                       |
-| `get_hot_water_state`    | Hot water on or off, schedule/boost/manual, setpoint and next change.                                |
-| `get_hot_water_schedule` | Hot water weekly ON/OFF schedule: periods per day, times on and hours on per day and week.           |
-| `get_api_usage`          | The account's daily tado API quota: limit, calls left, when it refills.                              |
+| Tool                     | What it does                                                                                                                        |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `list_homes`             | tado X homes on the account, with a `homeId` for the other tools. No tado calls.                                                    |
+| `list_rooms`             | Rooms with a `roomId`, their devices (serial, model, connection, battery, measured temperature, offset, child lock) and the bridge. |
+| `get_room_state`         | Live temperature, humidity, target, heating power, manual/boost, open window; all rooms in one call.                                |
+| `get_schedule`           | One room's weekly schedule: time blocks per day with power and target temperature.                                                  |
+| `get_away_temperature`   | One room's away setting: the temperature it's kept at while nobody is home, or off.                                                 |
+| `get_room_history`       | One room's day: hourly temperature and humidity, heating periods, setpoints, events.                                                |
+| `get_heating_time`       | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call.                                                  |
+| `get_weather`            | Outside temperature, solar intensity and condition at the home.                                                                     |
+| `get_presence`           | Home or away, auto (geofencing) or manual, and which tracked phones are home.                                                       |
+| `get_air_comfort`        | Air freshness, last open window, and each room's temperature/humidity comfort.                                                      |
+| `get_hot_water_state`    | Hot water on or off, schedule/boost/manual, setpoint and next change.                                                               |
+| `get_hot_water_schedule` | Hot water weekly ON/OFF schedule: periods per day, times on and hours on per day and week.                                          |
+| `get_api_usage`          | The account's daily tado API quota: limit, calls left, when it refills.                                                             |
 
 Write tools (they change your heating; MCP clients ask before calling them):
 
-| Tool                   | What it does                                                                                           |
-| ---------------------- | ------------------------------------------------------------------------------------------------------ |
-| `set_room_temperature` | Set one room to a temperature or off, until the next schedule change, for N minutes, or until resumed. |
-| `resume_schedule`      | End manual control and boost in one room, or every room.                                               |
-| `set_open_window`      | Turn a room's open window mode on (after tado detects one) or off.                                     |
-| `boost_heating`        | Boost every room for 30 minutes (tado X has no per-room boost).                                        |
-| `turn_off_heating`     | Turn every room off until resumed.                                                                     |
-| `set_presence`         | Set the home to HOME or AWAY by hand, or back to auto (geofencing).                                    |
-| `set_hot_water`        | Boost hot water (60 min), stop a boost, set a temperature, or resume the schedule.                     |
-| `set_schedule`         | Replace one day of a room's weekly schedule (00:00–24:00); returns the old blocks to undo.             |
-| `set_away_temperature` | Set one room's away temperature (5–25 °C) or no heating while away; returns the old setting to undo.   |
+| Tool                     | What it does                                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `set_room_temperature`   | Set one room to a temperature or off, until the next schedule change, for N minutes, or until resumed. |
+| `resume_schedule`        | End manual control and boost in one room, or every room.                                               |
+| `set_open_window`        | Turn a room's open window mode on (after tado detects one) or off.                                     |
+| `boost_heating`          | Boost every room for 30 minutes (tado X has no per-room boost).                                        |
+| `turn_off_heating`       | Turn every room off until resumed.                                                                     |
+| `set_presence`           | Set the home to HOME or AWAY by hand, or back to auto (geofencing).                                    |
+| `set_hot_water`          | Boost hot water (60 min), stop a boost, set a temperature, or resume the schedule.                     |
+| `set_schedule`           | Replace one day of a room's weekly schedule (00:00–24:00); returns the old blocks to undo.             |
+| `set_away_temperature`   | Set one room's away temperature (5–25 °C) or no heating while away; returns the old setting to undo.   |
+| `set_temperature_offset` | Correct a valve's or sensor's reading by −9.9 to 9.9 °C; returns the old offset to undo.               |
+| `set_child_lock`         | Lock or unlock a radiator valve's buttons; returns the old lock to undo.                               |
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling
