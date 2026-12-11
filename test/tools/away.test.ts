@@ -93,6 +93,22 @@ describe('get_away_temperature', () => {
 });
 
 describe('set_away_temperature', () => {
+  it('keeps the cached setting when tado refuses the write for quota', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(AWAY, onBody);
+    tado.state.fixtures.set(PUT, rateLimited());
+    const result = await call('set_away_temperature', {
+      roomId: 1,
+      mode: 'ON',
+      temperatureCelsius: 15,
+    });
+    expect(result.isError).toBe(true);
+    const calls = tado.state.apiCalls;
+    const read = await call('get_away_temperature', { roomId: 1 });
+    expect(read.isError).toBeFalsy();
+    expect(tado.state.apiCalls).toBe(calls);
+  });
+
   it('writes the new temperature, keeps the preheating level and returns the undo', async () => {
     const { call, tado, lines } = await connect();
     tado.state.fixtures.set(AWAY, onBody);

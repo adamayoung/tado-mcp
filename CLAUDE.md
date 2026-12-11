@@ -3,7 +3,8 @@
 MCP server for tado X smart heating, served over the MCP Streamable HTTP transport. TypeScript,
 ESM, Node >= 22, official `@modelcontextprotocol/sdk`, Express 5, zod 4, vitest. Modelled on
 `adamayoung/smartmeter-mcp` and `adamayoung/icloud-mcp` (same auth, deploy and tool patterns).
-Every tool is shipped and live: 14 read tools and 11 write tools.
+14 read tools and 13 write tools, all shipped; `docs/tado-api.md` says which writes are
+verified live.
 
 ## Docs and skills
 
@@ -119,7 +120,8 @@ src/tools/            index.ts (defaultToolModules), types.ts (ToolModule), resu
   writes              heatingControl.ts (set_room_temperature, resume_schedule, set_open_window,
                       boost_heating, turn_off_heating), scheduleControl.ts (set_schedule),
                       hotWaterScheduleControl.ts (set_hot_water_schedule),
-                      presenceControl.ts (set_presence, set_hot_water)
+                      presenceControl.ts (set_presence, set_hot_water), deviceControl.ts
+                      (set_temperature_offset, set_child_lock)
 test/                 mirrors src; test/fakeTado.ts fakes login, my, hops and minder over fetch
                       (data from state.fixtures keyed `"<host> <path>"`; writes land in
                       state.writes and answer 204 unless a `"<METHOD> <host> <path>"` fixture

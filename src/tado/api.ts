@@ -169,6 +169,12 @@ export function id(value: number): string {
   return String(value);
 }
 
+/** A tado device serial number (e.g. `VA` and digits), checked before it goes into a URL path. */
+export function serial(value: string): string {
+  if (!/^[A-Z0-9]{4,32}$/.test(value)) throw new TadoError('invalid', 'Bad serial number');
+  return value;
+}
+
 /** Validate a tado answer; a shape we do not expect is an upstream failure. */
 export function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
