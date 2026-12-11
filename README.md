@@ -24,31 +24,33 @@ a manual setting ends at the next schedule change by default.
 | `get_air_comfort`        | Air freshness, last open window, and each room's temperature/humidity comfort.                                                      |
 | `get_hot_water_state`    | Hot water on or off, schedule/boost/manual, setpoint and next change.                                                               |
 | `get_hot_water_schedule` | Hot water weekly ON/OFF schedule: periods per day, times on and hours on per day and week.                                          |
+| `get_energy_tariffs`     | Energy IQ tariffs (gas/electricity price per m³ or kWh, in pence/cents) with their dates.                                           |
+| `get_meter_readings`     | Energy IQ meter readings entered for the home, newest first.                                                                        |
 | `get_api_usage`          | The account's daily tado API quota: limit, calls left, when it refills.                                                             |
 
 Write tools (they change your heating; MCP clients ask before calling them):
 
-| Tool                     | What it does                                                                                             |
-| ------------------------ | -------------------------------------------------------------------------------------------------------- |
-| `set_room_temperature`   | Set one room to a temperature or off, until the next schedule change, for N minutes, or until resumed.   |
-| `resume_schedule`        | End manual control and boost in one room, or every room.                                                 |
-| `set_open_window`        | Turn a room's open window mode on (after tado detects one) or off.                                       |
-| `boost_heating`          | Boost every room for 30 minutes (tado X has no per-room boost).                                          |
-| `turn_off_heating`       | Turn every room off until resumed.                                                                       |
-| `set_presence`           | Set the home to HOME or AWAY by hand, or back to auto (geofencing).                                      |
-| `set_hot_water`          | Boost hot water (60 min), stop a boost, set a temperature, or resume the schedule.                       |
-| `set_schedule`           | Replace one day of a room's weekly schedule (00:00–24:00); returns the old blocks to undo.               |
-| `set_hot_water_schedule` | Replace one day of the hot water's weekly ON/OFF schedule (00:00–24:00); returns the old blocks to undo. |
-| `set_away_temperature`   | Set one room's away temperature (5–25 °C) or no heating while away; returns the old setting to undo.     |
-| `set_temperature_offset` | Correct a valve's or sensor's reading by −9.9 to 9.9 °C; returns the old offset to undo.                 |
-| `set_child_lock`         | Lock or unlock a radiator valve's buttons; returns the old lock to undo.                                 |
-| `set_holiday_mode`       | Book, change or cancel holiday mode (local times, half-hour steps); reads it back to confirm it saved.   |
-| `get_energy_tariffs`     | Energy IQ tariffs (gas/electricity price per m³ or kWh, in pence/cents) with their dates.                |
-| `get_meter_readings`     | Energy IQ meter readings entered for the home, newest first.                                             |
-| `add_energy_tariff`      | Add an Energy IQ tariff (price per m³ or kWh from a start date); undo with `delete_energy_tariff`.       |
-| `delete_energy_tariff`   | Delete an Energy IQ tariff; returns it so it can be added back.                                          |
-| `add_meter_reading`      | Add a meter reading (today by default, never in the future); undo with `delete_meter_reading`.           |
-| `delete_meter_reading`   | Delete a meter reading; returns it so it can be added back.                                              |
+| Tool                         | What it does                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `set_room_temperature`       | Set one room to a temperature or off, until the next schedule change, for N minutes, or until resumed.                    |
+| `resume_schedule`            | End manual control and boost in one room, or every room.                                                                  |
+| `set_open_window`            | Turn a room's open window mode on (after tado detects one) or off.                                                        |
+| `boost_heating`              | Boost every room for 30 minutes (tado X has no per-room boost).                                                           |
+| `turn_off_heating`           | Turn every room off until resumed.                                                                                        |
+| `set_presence`               | Set the home to HOME or AWAY by hand, or back to auto (geofencing).                                                       |
+| `set_hot_water`              | Boost hot water (60 min), stop a boost, set a temperature, or resume the schedule.                                        |
+| `set_schedule`               | Replace one day of a room's weekly schedule (00:00–24:00); returns the old blocks to undo.                                |
+| `set_hot_water_schedule`     | Replace one day of the hot water's weekly ON/OFF schedule (00:00–24:00); returns the old blocks to undo.                  |
+| `set_away_temperature`       | Set one room's away temperature (5–25 °C) or no heating while away; returns the old setting to undo.                      |
+| `set_temperature_offset`     | Correct a valve's or sensor's reading by −9.9 to 9.9 °C; returns the old offset to undo.                                  |
+| `set_child_lock`             | Lock or unlock a radiator valve's buttons; returns the old lock to undo.                                                  |
+| `set_manual_control_default` | Set how long a by-hand change in a room lasts (next schedule change, a timer, or until resumed); returns the old setting. |
+| `identify_device`            | Make a device flash its light so you can find it. Changes nothing.                                                        |
+| `set_holiday_mode`           | Book, change or cancel holiday mode (local times, half-hour steps); reads it back to confirm it saved.                    |
+| `add_energy_tariff`          | Add an Energy IQ tariff (price per m³ or kWh from a start date); undo with `delete_energy_tariff`.                        |
+| `delete_energy_tariff`       | Delete an Energy IQ tariff; returns it so it can be added back.                                                           |
+| `add_meter_reading`          | Add a meter reading (today by default, never in the future); undo with `delete_meter_reading`.                            |
+| `delete_meter_reading`       | Delete a meter reading; returns it so it can be added back.                                                               |
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling

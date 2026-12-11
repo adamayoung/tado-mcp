@@ -7,6 +7,12 @@ export const TADO_MY_API_URL = 'https://my.tado.com/api/v2/';
 /** tado X: rooms, devices, schedules, manual control, quick actions and hot water. */
 export const TADO_HOPS_URL = 'https://hops.tado.com/';
 
+/**
+ * tado's app GraphQL API. Used only to make a device flash when hops has no identify endpoint
+ * for it (community clients disagree on which one tado X uses).
+ */
+export const TADO_GRAPHQL_URL = 'https://ext.api.tado.com/apps/';
+
 /** Heating running times per day, for the whole home and each room. */
 export const TADO_MINDER_URL = 'https://minder.tado.com/v1/';
 

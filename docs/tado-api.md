@@ -18,6 +18,8 @@ Every base URL lives in `src/tado/urls.ts`. `TadoApi` only calls these, over HTT
 | `https://my.tado.com/api/v2/`           | `my`           | `/me`, home details, presence, weather, phones, day reports (shared with v3+)    |
 | `https://hops.tado.com/`                | `hops`         | tado X only: rooms, devices, schedules, manual control, quick actions, hot water |
 | `https://minder.tado.com/v1/`           | `minder`       | Heating running times per day                                                    |
+| `https://ext.api.tado.com/apps/`        | `graphql`      | The app's GraphQL API: only `identifyDevice`, as `identify_device`'s fallback    |
+| --------------------------------------- | -------------- | -------------------------------------------------------------------------------- |
 | `https://energy-insights.tado.com/api/` | `energy`       | Energy IQ: tariffs and meter readings (community-sourced, not verified live)     |
 
 A home is tado X when `my` `homes/{id}` answers `generation: "LINE_X"`. Sign-in keeps only those
@@ -81,28 +83,32 @@ same numbers (**verified**).
 The others follow the community sources; confirm them the first time they're used for real and
 update this table.
 
-| Endpoint                                                                           | Tool                                        | Verified |
-| ---------------------------------------------------------------------------------- | ------------------------------------------- | -------- |
-| `hops` `POST homes/{home}/rooms/{room}/manualControl`                              | `set_room_temperature`                      | yes      |
-| `hops` `DELETE homes/{home}/rooms/{room}/manualControl`                            | `resume_schedule` (one room)                | yes      |
-| `hops` `POST homes/{home}/quickActions/resumeSchedule`                             | `resume_schedule` (all rooms)               | no       |
-| `hops` `POST` / `DELETE homes/{home}/rooms/{room}/openWindow`                      | `set_open_window`                           | no       |
-| `hops` `POST homes/{home}/quickActions/boost`                                      | `boost_heating`                             | no       |
-| `hops` `POST homes/{home}/quickActions/allOff`                                     | `turn_off_heating`                          | no       |
-| `hops` `POST homes/{home}/rooms/{room}/schedule`                                   | `set_schedule`                              | yes      |
-| `hops` `PUT homes/{home}/programmer/domesticHotWater/schedule`                     | `set_hot_water_schedule`                    | no       |
-| `hops` `PUT homes/{home}/settings/away/rooms/{room}`                               | `set_away_temperature`                      | no       |
-| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{temperatureOffset}` | `set_temperature_offset`                    | no       |
-| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{childLockEnabled}`  | `set_child_lock`                            | no       |
-| `hops` `PATCH homes/{home}/settings/holidayMode`                                   | `set_holiday_mode`                          | no       |
-| `my` `PUT homes/{home}/presenceLock` `{homePresence}` / `DELETE`                   | `set_presence`                              | no       |
-| `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`        | `set_hot_water` boost                       | yes      |
-| `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`              | `set_hot_water` stop_boost, resume_schedule | yes      |
-| `hops` `POST homes/{home}/programmer/domesticHotWater/manualControl` `{setpoint}`  | `set_hot_water` setpoint                    | no       |
-| `energy` `POST homes/{home}/tariffs`                                               | `add_energy_tariff`                         | no       |
-| `energy` `DELETE homes/{home}/tariffs/{tariffId}`                                  | `delete_energy_tariff`                      | no       |
-| `energy` `POST homes/{home}/meterReadings`                                         | `add_meter_reading`                         | no       |
-| `energy` `DELETE homes/{home}/meterReadings/{readingId}`                           | `delete_meter_reading`                      | no       |
+| Endpoint                                                                                    | Tool                                        | Verified |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------- | -------- |
+| `hops` `POST homes/{home}/rooms/{room}/manualControl`                                       | `set_room_temperature`                      | yes      |
+| `hops` `DELETE homes/{home}/rooms/{room}/manualControl`                                     | `resume_schedule` (one room)                | yes      |
+| `hops` `POST homes/{home}/quickActions/resumeSchedule`                                      | `resume_schedule` (all rooms)               | no       |
+| `hops` `POST` / `DELETE homes/{home}/rooms/{room}/openWindow`                               | `set_open_window`                           | no       |
+| `hops` `POST homes/{home}/quickActions/boost`                                               | `boost_heating`                             | no       |
+| `hops` `POST homes/{home}/quickActions/allOff`                                              | `turn_off_heating`                          | no       |
+| `hops` `POST homes/{home}/rooms/{room}/schedule`                                            | `set_schedule`                              | yes      |
+| `hops` `PUT homes/{home}/programmer/domesticHotWater/schedule`                              | `set_hot_water_schedule`                    | no       |
+| `hops` `PUT homes/{home}/settings/away/rooms/{room}`                                        | `set_away_temperature`                      | no       |
+| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{temperatureOffset}`          | `set_temperature_offset`                    | no       |
+| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{childLockEnabled}`           | `set_child_lock`                            | no       |
+| `hops` `PATCH homes/{home}/roomsAndDevices/rooms/{room}` `{deviceManualControlTermination}` | `set_manual_control_default`                | no       |
+| `hops` `POST homes/{home}/roomsAndDevices/devices/{serial}/identify`                        | `identify_device`                           | no       |
+| `graphql` `POST graphql` `identifyDevice` mutation                                          | `identify_device` (fallback)                | no       |
+| `hops` `PATCH homes/{home}/settings/holidayMode`                                            | `set_holiday_mode`                          | no       |
+| `my` `PUT homes/{home}/presenceLock` `{homePresence}` / `DELETE`                            | `set_presence`                              | no       |
+| `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`                 | `set_hot_water` boost                       | yes      |
+| `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`                       | `set_hot_water` stop_boost, resume_schedule | yes      |
+| `hops` `POST homes/{home}/programmer/domesticHotWater/manualControl` `{setpoint}`           | `set_hot_water` setpoint                    | no       |
+| ----------------------------------------------------------------------------------          | ------------------------------------------- | -------- |
+| `energy` `POST homes/{home}/tariffs`                                                        | `add_energy_tariff`                         | no       |
+| `energy` `DELETE homes/{home}/tariffs/{tariffId}`                                           | `delete_energy_tariff`                      | no       |
+| `energy` `POST homes/{home}/meterReadings`                                                  | `add_meter_reading`                         | no       |
+| `energy` `DELETE homes/{home}/meterReadings/{readingId}`                                    | `delete_meter_reading`                      | no       |
 
 Body shapes:
 
@@ -139,6 +145,21 @@ roomSettings, hotWaterSettings }` (ISO times in UTC), or `{}` when no holiday wa
   server limit is unknown. `roomsAndDevices` devices carry `temperatureAsMeasured` and
   `temperatureOffset` (VA04, SU04) and `childLockEnabled` (VA04). Serials are validated with
   `serial()` before they go into a path. Not yet verified live.
+
+- **manual control default**: `PATCH roomsAndDevices/rooms/{room}` with
+  `{ deviceManualControlTermination: { type: NEXT_TIME_BLOCK | TIMER | MANUAL, durationInSeconds } }`
+  (`durationInSeconds` only for TIMER) sets the room's "manual control ends" setting in the app;
+  `roomsAndDevices` already reports it per room (shown by `list_rooms` as `manualControlDefault`).
+  Sources: `HeeroML/ha-tado-x` `docs/API.md` (single-source, upstream PR #88) and
+  `rleatherb/ha-tado-x-enhanced` `api.py`. Whether tado restricts TIMER durations is unknown.
+  Not yet verified live.
+- **identify a device**: sources disagree. `banter240/tado_hijack` and HeeroML list hops
+  `POST roomsAndDevices/devices/{serial}/identify` (no body); `rleatherb/ha-tado-x-enhanced` uses
+  the web app's GraphQL at `ext.api.tado.com/apps/graphql`: `mutation IdentifyDevice($deviceId:
+ID!) { identifyDevice(deviceId: $deviceId) { success failureReason } }` with deviceId
+  `<homeId>:LINE_X:<serial>`. `identify_device` tries hops first and, only on a 404 or 405 (nothing
+  happened), GraphQL once; its answer's `via` says which worked. Record the winner here after the
+  first live test. Whether GraphQL calls count against the quota is unknown.
 
 ### Energy IQ (community-sourced, not verified live)
 
