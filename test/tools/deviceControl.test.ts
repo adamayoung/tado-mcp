@@ -152,6 +152,30 @@ describe('set_temperature_offset', () => {
     expect(tado.state.apiCalls).toBe(3);
   });
 
+  it('forgets room state, which the offset changes', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(TOPOLOGY, topology());
+    tado.state.fixtures.set(`hops /homes/${HOME_ID}/rooms`, []);
+    await call('get_room_state');
+    await call('set_temperature_offset', { serialNumber: VALVE, offsetCelsius: -0.25 });
+    expect(tado.state.writes[0]?.body).toEqual({ temperatureOffset: -0.3 });
+    expect(tado.state.apiCalls).toBe(3);
+    await call('get_room_state');
+    expect(tado.state.apiCalls).toBe(4);
+  });
+
+  it('keeps the cached devices when tado refuses the write for quota', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(TOPOLOGY, topology());
+    tado.state.fixtures.set(PATCH(VALVE), rateLimited());
+    const result = await call('set_temperature_offset', { serialNumber: VALVE, offsetCelsius: 1 });
+    expect(result.isError).toBe(true);
+    const calls = tado.state.apiCalls;
+    const rooms = await call('list_rooms');
+    expect(rooms.isError).toBeFalsy();
+    expect(tado.state.apiCalls).toBe(calls);
+  });
+
   it('sends nothing when the quota is used up', async () => {
     const { call, tado } = await connect();
     tado.state.fixtures.set(TOPOLOGY, rateLimited());

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { ToolContext } from '../mcp/context.js';
 import { id, serial } from '../tado/api.js';
-import type { Cached } from '../tado/cache.js';
+import type { Cached, CacheKind } from '../tado/cache.js';
 import { isTadoError, TadoError } from '../tado/errors.js';
 import { jsonResult, runTool, WRITE } from './result.js';
 import { forget, freshness, homeIdInput, resolveHome } from './shared.js';
@@ -39,14 +39,19 @@ async function findDevice(context: ToolContext, homeId: number, serialNumber: st
   return { ...match, topology } satisfies Found;
 }
 
-/** One PATCH of a device's settings. Forgets the topology whatever happens. */
+/**
+ * One PATCH of a device's settings. Forgets the topology, and any other entries the change
+ * reaches, unless tado was never asked (quota refusal).
+ */
 async function patchDevice(
   context: ToolContext,
   homeId: number,
   serialNumber: string,
   body: Record<string, unknown>,
   refused: string,
+  also: [CacheKind, string][] = [],
 ) {
+  const changed: [CacheKind, string][] = [['topology', topologyKey(homeId)], ...also];
   try {
     await context.tado.send(
       'PATCH',
@@ -55,14 +60,19 @@ async function patchDevice(
       body,
     );
   } catch (error) {
+    // Forget even after a failure, which may have landed; a quota refusal sent nothing.
+    if (!isTadoError(error, 'rate_limited')) forget(context, ...changed);
     if (isTadoError(error, 'rejected') && (error.status === 400 || error.status === 422)) {
       throw new TadoError('invalid', `${refused} (${error.status}); nothing was changed.`);
     }
     throw error;
-  } finally {
-    // Forget even after a failure: the write may have landed.
-    forget(context, ['topology', topologyKey(homeId)]);
   }
+  forget(context, ...changed);
+}
+
+/** Round to 0.1 the same way either side of zero, so a negative offset undoes exactly. */
+function tenths(value: number): number {
+  return (Math.sign(value) * Math.round(Math.abs(value) * 10)) / 10 || 0; // no -0
 }
 
 function previousFreshness(found: Found) {
@@ -106,7 +116,7 @@ export const deviceControlTools: ToolModule = {
           'set_temperature_offset',
           async () => {
             const home = resolveHome(context, homeId);
-            const offset = Math.round(offsetCelsius * 10) / 10 || 0; // no -0
+            const offset = tenths(offsetCelsius);
             const found = await findDevice(context, home.id, serialNumber);
             const previous = found.device.temperatureOffset;
             if (previous == null) {
@@ -122,6 +132,11 @@ export const deviceControlTools: ToolModule = {
               serialNumber,
               { temperatureOffset: offset },
               'tado refused this offset',
+              // The offset shifts the temperature the room reports.
+              [
+                ['roomState', `rooms:${home.id}`],
+                ['airComfort', `airComfort:${home.id}`],
+              ],
             );
             return jsonResult(
               {

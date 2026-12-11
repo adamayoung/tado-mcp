@@ -3,7 +3,8 @@
 MCP server for tado X smart heating, served over the MCP Streamable HTTP transport. TypeScript,
 ESM, Node >= 22, official `@modelcontextprotocol/sdk`, Express 5, zod 4, vitest. Modelled on
 `adamayoung/smartmeter-mcp` and `adamayoung/icloud-mcp` (same auth, deploy and tool patterns).
-Every tool is shipped and live: 13 read tools and 11 write tools.
+13 read tools and 11 write tools, all shipped; `docs/tado-api.md` says which writes are
+verified live.
 
 ## Docs and skills
 

@@ -46,8 +46,10 @@ quota refusal, which sent nothing), and returns the previous state plus how to u
 `set_schedule` re-reads a schedule cached more than 5 minutes ago, and refuses to write when the
 current day couldn't be passed back as an undo. `set_away_temperature`, `set_temperature_offset` and `set_child_lock` also
 re-read after 5 minutes; `set_away_temperature` sends back the room's current `preheatingLevel` unchanged. Presence writes forget room state too (away
-temperatures change every room). Hot water `setpoint` and manual presence are the exceptions to
-"ends at the next schedule change": they hold until changed back.
+temperatures change every room). Hot water `setpoint`, manual presence, away temperatures, temperature offsets and child locks are
+the exceptions to "ends at the next schedule change": they hold until changed back. A
+temperature offset also forgets room state and air comfort, since it shifts the reported
+temperature.
 
 | Tool                     | Annotation          | What it sends                                                                                                      | Undo                                                               |
 | ------------------------ | ------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
