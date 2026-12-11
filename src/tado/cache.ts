@@ -15,6 +15,7 @@ export type CacheKind =
   | 'schedule' // one room's weekly schedule
   | 'awaySettings' // one room's away temperature: changed by hand, rarely
   | 'holidayMode' // the home's holiday period: changed by hand, rarely
+  | 'homeSettings' // home features, flow temperature: changed rarely
   | 'heatingTime'
   | 'energy' // Energy IQ tariffs and meter readings: change only when the user edits them
   | 'dayReportRecent' // today or yesterday: still changing
@@ -35,6 +36,7 @@ export const LIFETIMES: Record<CacheKind, readonly [number, number]> = {
   schedule: [24 * HOUR, 6 * HOUR],
   awaySettings: [24 * HOUR, 6 * HOUR],
   holidayMode: [60 * MINUTE, 15 * MINUTE],
+  homeSettings: [24 * HOUR, 6 * HOUR],
   heatingTime: [60 * MINUTE, 15 * MINUTE],
   energy: [24 * HOUR, 6 * HOUR],
   dayReportRecent: [30 * MINUTE, 15 * MINUTE],

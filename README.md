@@ -27,6 +27,8 @@ a manual setting ends at the next schedule change by default.
 | `get_energy_tariffs`     | Energy IQ tariffs (gas/electricity price per m³ or kWh, in pence/cents) with their dates.                                           |
 | `get_meter_readings`     | Energy IQ meter readings entered for the home, newest first.                                                                        |
 | `get_api_usage`          | The account's daily tado API quota: limit, calls left, when it refills.                                                             |
+| `get_home_features`      | Optional features the home has (e.g. geofencing, open window detection, care & protect).                                            |
+| `get_flow_temperature`   | Boiler flow temperature cap and its allowed range, and auto-adaptation. Needs OpenTherm.                                            |
 
 Write tools (they change your heating; MCP clients ask before calling them):
 
@@ -51,6 +53,7 @@ Write tools (they change your heating; MCP clients ask before calling them):
 | `delete_energy_tariff`       | Delete an Energy IQ tariff; returns it so it can be added back.                                                           |
 | `add_meter_reading`          | Add a meter reading (today by default, never in the future); undo with `delete_meter_reading`.                            |
 | `delete_meter_reading`       | Delete a meter reading; returns it so it can be added back.                                                               |
+| `set_flow_temperature`       | Set the boiler flow temperature cap and/or auto-adaptation (OpenTherm); returns the old setting to undo.                  |
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling
