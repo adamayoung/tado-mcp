@@ -173,7 +173,8 @@ roomSettings, hotWaterSettings }` (ISO times in UTC), or `{}` when no holiday wa
 ID!) { identifyDevice(deviceId: $deviceId) { success failureReason } }` with deviceId
   `<homeId>:LINE_X:<serial>`. `identify_device` tries hops first and, only on a 404 or 405 (nothing
   happened), GraphQL once; its answer's `via` says which worked. Record the winner here after the
-  first live test. Whether GraphQL calls count against the quota is unknown.
+  first live test. Whether GraphQL calls count against the quota is unknown, so like Energy IQ
+  they are kept out of `QuotaTracker`.
 
 ### Energy IQ (community-sourced, not verified live)
 
@@ -199,8 +200,10 @@ reading }` (a whole number) and answers the new reading with its `id`.
 - **Errors as 2xx** (HeeroML only): tado may answer a refused POST with a 2xx carrying a
   `message` and no `id`. The tools treat that as refused (nothing saved) and never pass tado's
   text on.
-- **Quota**: unknown whether energy-insights calls count against the daily quota; they go through
-  `TadoApi` like every other host, so its `ratelimit` headers (if any) are read.
+- **Quota**: unknown whether energy-insights calls count against the daily quota. `TadoApi` keeps
+  them apart (`QUOTA_HOSTS` in `src/tado/api.ts`): their `ratelimit` headers and 429s neither
+  block nor overwrite the tado quota, and a used-up tado quota doesn't stop them. A 429 from
+  energy-insights is still a `rate_limited` tool error, and cached lists are served stale.
 
 ## Quirks found in live tests
 

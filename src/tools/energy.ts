@@ -19,6 +19,12 @@ import type { ToolModule } from './types.js';
 const MAX_PRICE = 1000;
 const MAX_READING = 1_000_000_000;
 const MAX_ENTRIES = 5000;
+/** The deletes re-read a list cached longer ago than this, so their undo is current. */
+const UNDO_MAX_AGE_MS = 5 * 60_000;
+
+const NO_ENERGY_IQ =
+  'tado has no Energy IQ data for this home. Energy IQ may not be set up in the tado app ' +
+  '(it needs a tariff or a meter reading entered there first).';
 
 const ABOUT =
   "Energy IQ is tado's gas or electricity cost tracking, worked out from the meter readings and " +
@@ -80,7 +86,7 @@ function loadTariffs(
     context,
     'energy',
     tariffsKey(homeId),
-    async () => parse(TariffsResponse, await context.tado.get('energy', tariffsPath(homeId))),
+    async () => parse(TariffsResponse, await getEnergy(context, tariffsPath(homeId))),
     maxAgeMs,
   );
 }
@@ -94,9 +100,25 @@ function loadReadings(
     context,
     'energy',
     readingsKey(homeId),
-    async () => parse(ReadingsResponse, await context.tado.get('energy', readingsPath(homeId))),
+    async () => parse(ReadingsResponse, await getEnergy(context, readingsPath(homeId))),
     maxAgeMs,
   );
+}
+
+/** GET an Energy IQ list; a 404 means Energy IQ has nothing for this home, not a bad id. */
+async function getEnergy(context: ToolContext, path: string): Promise<unknown> {
+  try {
+    return await context.tado.get('energy', path);
+  } catch (error) {
+    if (isTadoError(error, 'not_found')) throw new TadoError('invalid', NO_ENERGY_IQ);
+    throw error;
+  }
+}
+
+/** A YYYY-MM-DD day, from tado's date or date-time, so it can be passed back to an add tool. */
+function day(value: string | null | undefined): string | null {
+  if (value == null) return null;
+  return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : value;
 }
 
 const tariffsPath = (homeId: number) => `homes/${id(homeId)}/tariffs`;
@@ -111,13 +133,13 @@ function shapeTariff(tariff: Tariff) {
     tariffId: tariff.id,
     unit: tariff.unit ?? null,
     pricePerUnit: tariff.tariffInCents ?? null,
-    startDate: tariff.startDate ?? null,
-    endDate: tariff.endDate ?? null,
+    startDate: day(tariff.startDate),
+    endDate: day(tariff.endDate),
   };
 }
 
 function shapeReading(reading: Reading) {
-  return { readingId: reading.id, date: reading.date ?? null, reading: reading.reading ?? null };
+  return { readingId: reading.id, date: day(reading.date), reading: reading.reading ?? null };
 }
 
 /**
@@ -128,7 +150,7 @@ async function findEntry<T extends { id: string }>(
   load: (maxAgeMs?: number) => Promise<Cached<T[]>>,
   entryId: string,
 ): Promise<{ result: Cached<T[]>; entry: T | undefined; reads: number }> {
-  let result = await load();
+  let result = await load(UNDO_MAX_AGE_MS);
   let reads = result.fromCache ? 0 : 1;
   let entry = result.value.find((candidate) => candidate.id === entryId);
   if (entry === undefined && result.fromCache && !result.stale) {
@@ -176,6 +198,9 @@ async function deleteEntry(context: ToolContext, path: string, key: string): Pro
     await context.tado.send('DELETE', 'energy', path);
   } catch (error) {
     if (!isTadoError(error, 'rate_limited')) forget(context, ['energy', key]);
+    if (isTadoError(error, 'not_found')) {
+      throw new TadoError('invalid', 'tado has no such entry any more: it was already deleted.');
+    }
     throw error;
   }
   forget(context, ['energy', key]);
@@ -463,15 +488,20 @@ export const energyTools: ToolModule = {
             );
             if (entry === undefined) return notFound('meter reading', 'get_meter_readings');
             await deleteEntry(context, `${readingsPath(home.id)}/${safeId}`, readingsKey(home.id));
+            const previous = shapeReading(entry);
             const { asOf, ...stale } = freshness(result);
             return jsonResult(
               {
                 homeId: home.id,
                 deleted: true,
-                previous: shapeReading(entry),
+                previous,
                 previousAsOf: asOf,
                 ...stale,
-                undo: 'Call add_meter_reading with previous.date and previous.reading to add it back.',
+                undo:
+                  previous.reading !== null && Number.isInteger(previous.reading)
+                    ? 'Call add_meter_reading with previous.date and previous.reading to add it back.'
+                    : 'previous.reading is not a whole number, so add_meter_reading cannot add it ' +
+                      'back exactly; enter it in the tado app instead.',
               },
               { tadoCalls: reads + 1 },
             );

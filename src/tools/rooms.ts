@@ -129,6 +129,23 @@ function device(raw: Device) {
   };
 }
 
+/**
+ * Our names for when a manual change ends, and tado's. Same words as set_room_temperature and
+ * set_manual_control_default take.
+ */
+export const UNTIL_TO_TADO = {
+  next_schedule_change: 'NEXT_TIME_BLOCK',
+  timer: 'TIMER',
+  until_resumed: 'MANUAL',
+} as const;
+export type Until = keyof typeof UNTIL_TO_TADO;
+
+export function untilFromTado(type: string | null | undefined): string | null {
+  if (type == null) return null;
+  const match = (Object.keys(UNTIL_TO_TADO) as Until[]).find((u) => UNTIL_TO_TADO[u] === type);
+  return match ?? type;
+}
+
 export const topologyKey = (homeId: number) => `roomsAndDevices:${homeId}`;
 
 /** Rooms and their devices in one hops call; the device writes read it too and forget it. */
@@ -277,6 +294,8 @@ export const roomTools: ToolModule = {
                 ? {}
                 : {
                     manualControlDefault: {
+                      // In set_manual_control_default's words; endsWhen is tado's.
+                      until: untilFromTado(room.deviceManualControlTermination?.type),
                       endsWhen: defaultEnd.endsWhen,
                       ...(room.deviceManualControlTermination?.durationInSeconds == null
                         ? {}

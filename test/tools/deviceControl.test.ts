@@ -287,6 +287,21 @@ describe('identify_device', () => {
     });
   });
 
+  it('tells a refused GraphQL request apart from a device that did not flash', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(TOPOLOGY, topology());
+    tado.state.fixtures.set(
+      `POST hops ${IDENTIFY_PATH(VALVE)}`,
+      new Response('{}', { status: 404 }),
+    );
+    tado.state.fixtures.set(GRAPHQL, { data: null, errors: [{ message: 'SECRET_REASON' }] });
+    const result = await call('identify_device', { serialNumber: VALVE });
+    expect(result.isError).toBe(true);
+    const text = JSON.stringify(result.content);
+    expect(text).toMatch(/refused the request/);
+    expect(text).not.toMatch(/SECRET_REASON/);
+  });
+
   it('reports a failed flash without passing on tado text', async () => {
     const { call, tado } = await connect();
     tado.state.fixtures.set(TOPOLOGY, topology());
@@ -424,5 +439,34 @@ describe('set_manual_control_default', () => {
     const result = await call('set_manual_control_default', { roomId: 1, until: 'until_resumed' });
     expect(JSON.stringify(result.content)).toMatch(/quota/);
     expect(tado.state.writes).toEqual([]);
+  });
+});
+
+describe('manual control default wording', () => {
+  it('list_rooms shows the setting in set_manual_control_default words', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(TOPOLOGY, topology());
+    const result = await call('list_rooms');
+    expect(result.structuredContent).toMatchObject({
+      rooms: [
+        { manualControlDefault: { until: 'timer', endsWhen: 'TIMER', durationMinutes: 120 } },
+      ],
+    });
+  });
+
+  it('says when the previous setting cannot be put back with this tool', async () => {
+    const { call, tado } = await connect();
+    const body = topology();
+    const [room] = body.rooms;
+    if (room !== undefined) {
+      room.deviceManualControlTermination = { type: 'TIMER', durationInSeconds: 120 };
+    }
+    tado.state.fixtures.set(TOPOLOGY, body);
+    const result = await call('set_manual_control_default', { roomId: 1, until: 'until_resumed' });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      previous: { until: 'timer', durationMinutes: 2 },
+    });
+    expect(JSON.stringify(result.structuredContent)).toMatch(/cannot be expressed with this tool/);
   });
 });

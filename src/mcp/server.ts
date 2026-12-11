@@ -8,9 +8,10 @@ import type { ToolContext } from './context.js';
 
 export const SERVER_INSTRUCTIONS =
   "Access to the caller's tado X smart heating: homes, rooms, temperatures, Energy IQ tariffs " +
-  'and meter readings, and the tado API quota. Start with list_homes to get homeIds. Temperatures are in degrees Celsius and times ' +
-  "are ISO 8601. tado limits each account's API calls per day, so answers may come from a " +
-  'short-lived cache; each result says how fresh it is. get_api_usage shows the quota left.';
+  'and meter readings, and the tado API quota. Start with list_homes to get homeIds. ' +
+  "Temperatures are in degrees Celsius and times are ISO 8601. tado limits each account's API " +
+  'calls per day, so answers may come from a short-lived cache; each result says how fresh it ' +
+  'is. get_api_usage shows the quota left.';
 
 export interface McpServerOptions {
   /** Per-account tool call limits. Every tool call is counted when set. */

@@ -13,6 +13,8 @@ const UNDO_MAX_AGE_MS = 5 * 60_000;
 const MIN_FLOW_CELSIUS = 20;
 const MAX_FLOW_CELSIUS = 80;
 const MAX_FEATURES = 200;
+/** A cached "no OpenTherm" answer is re-checked after this: the boiler may be wired up since. */
+const MISSING_MAX_AGE_MS = 60 * 60_000;
 
 const NO_OPENTHERM =
   'Flow temperature optimisation needs a boiler connected to tado over OpenTherm (e.g. a ' +
@@ -85,18 +87,44 @@ function shape(flow: Flow) {
     maxAllowedCelsius: flow.maxFlowTemperatureConstraints?.max ?? null,
     hasMultipleBoilerControlDevices: flow.hasMultipleBoilerControlDevices ?? null,
     autoAdaptation: {
-      enabled: flow.autoAdaptation?.enabled ?? false,
+      enabled: flow.autoAdaptation?.enabled ?? null,
       maxFlowTemperatureCelsius: flow.autoAdaptation?.maxFlowTemperature ?? null,
     },
   };
 }
 
-function undoHint(previous: { maxFlowTemperatureCelsius: number | null; autoAdaptation: boolean }) {
-  return previous.maxFlowTemperatureCelsius === null
-    ? `Call set_flow_temperature with autoAdaptation ${previous.autoAdaptation} to put it back.`
-    : `Call set_flow_temperature with maxFlowTemperatureCelsius ` +
-        `${previous.maxFlowTemperatureCelsius} and autoAdaptation ${previous.autoAdaptation} ` +
-        'to put it back.';
+/**
+ * How to put the previous setting back with set_flow_temperature's own inputs. Only what was
+ * changed needs restoring, and only what tado reported can be.
+ */
+function undoHint(
+  previous: { maxFlowTemperatureCelsius: number | null; autoAdaptation: boolean | null },
+  changed: { cap: boolean; autoAdaptation: boolean },
+): string {
+  const args: string[] = [];
+  const lost: string[] = [];
+  if (changed.cap) {
+    if (previous.maxFlowTemperatureCelsius === null) lost.push('the cap');
+    else args.push(`maxFlowTemperatureCelsius ${previous.maxFlowTemperatureCelsius}`);
+  }
+  if (changed.autoAdaptation) {
+    if (previous.autoAdaptation === null) lost.push('auto-adaptation');
+    else args.push(`autoAdaptation ${previous.autoAdaptation}`);
+  }
+  const call =
+    args.length === 0 ? '' : `Call set_flow_temperature with ${args.join(' and ')} to put it back.`;
+  const note =
+    lost.length === 0
+      ? ''
+      : `tado did not report the previous ${lost.join(' or ')}, so it cannot be put back exactly.`;
+  return [call, note].filter((part) => part !== '').join(' ');
+}
+
+/** The setting, re-asking tado when a cached "no OpenTherm" answer is over an hour old. */
+async function loadFlowFresh(context: ToolContext, homeId: number, maxAgeMs?: number) {
+  const result = await loadFlow(context, homeId, maxAgeMs);
+  if (result.value !== null || !result.fromCache) return result;
+  return loadFlow(context, homeId, Math.min(maxAgeMs ?? MISSING_MAX_AGE_MS, MISSING_MAX_AGE_MS));
 }
 
 /** Home-wide settings: optional features and the boiler's flow temperature cap. */
@@ -149,7 +177,7 @@ export const homeSettingsTools: ToolModule = {
       ({ homeId }) =>
         runTool(context, 'get_flow_temperature', async () => {
           const home = resolveHome(context, homeId);
-          const result = await loadFlow(context, home.id);
+          const result = await loadFlowFresh(context, home.id);
           const tadoCalls = result.fromCache ? 0 : 1;
           if (result.value === null) {
             return jsonResult(
@@ -211,7 +239,7 @@ export const homeSettingsTools: ToolModule = {
             }
 
             // The previous setting is the undo, and holds the range tado accepts.
-            const current = await loadFlow(context, home.id, UNDO_MAX_AGE_MS);
+            const current = await loadFlowFresh(context, home.id, UNDO_MAX_AGE_MS);
             if (current.value === null) throw new TadoError('invalid', NO_OPENTHERM);
             const previous = shape(current.value);
             if (maxFlowTemperatureCelsius !== undefined) {
@@ -270,7 +298,10 @@ export const homeSettingsTools: ToolModule = {
                 previous: before,
                 previousAsOf: asOf,
                 ...stale,
-                undo: undoHint(before),
+                undo: undoHint(before, {
+                  cap: maxFlowTemperatureCelsius !== undefined,
+                  autoAdaptation: autoAdaptation !== undefined,
+                }),
               },
               {
                 tadoCalls: current.fromCache ? 1 : 2,
