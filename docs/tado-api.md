@@ -19,7 +19,6 @@ Every base URL lives in `src/tado/urls.ts`. `TadoApi` only calls these, over HTT
 | `https://hops.tado.com/`                | `hops`         | tado X only: rooms, devices, schedules, manual control, quick actions, hot water |
 | `https://minder.tado.com/v1/`           | `minder`       | Heating running times per day                                                    |
 | `https://ext.api.tado.com/apps/`        | `graphql`      | The app's GraphQL API: only `identifyDevice`, as `identify_device`'s fallback    |
-| --------------------------------------- | -------------- | -------------------------------------------------------------------------------- |
 | `https://energy-insights.tado.com/api/` | `energy`       | Energy IQ: tariffs and meter readings (community-sourced, not verified live)     |
 
 A home is tado X when `my` `homes/{id}` answers `generation: "LINE_X"`. Sign-in keeps only those
