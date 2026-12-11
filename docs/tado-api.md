@@ -61,6 +61,7 @@ same numbers (**verified**).
 | `hops` `GET homes/{home}/roomsAndDevices`                      | `list_rooms`                           | `topology`                      |
 | `hops` `GET homes/{home}/rooms`                                | `get_room_state`, write "before"       | `roomState`                     |
 | `hops` `GET homes/{home}/rooms/{room}/schedule`                | `get_schedule`, `set_schedule`         | `schedule`                      |
+| `hops` `GET homes/{home}/settings/away/rooms/{room}`           | `get_away_temperature`, write "before" | `awaySettings`                  |
 | `my` `GET homes/{home}/zones/{room}/dayReport?date=`           | `get_room_history`                     | `dayReportRecent` / `Past`      |
 | `minder` `GET homes/{home}/runningTimes?from=&to=`             | `get_heating_time` (**verified**)      | `heatingTime` / `dayReportPast` |
 | `my` `GET homes/{home}/weather`                                | `get_weather`                          | `weather`                       |
@@ -85,6 +86,7 @@ update this table.
 | `hops` `POST homes/{home}/quickActions/boost`                                     | `boost_heating`                             | no       |
 | `hops` `POST homes/{home}/quickActions/allOff`                                    | `turn_off_heating`                          | no       |
 | `hops` `POST homes/{home}/rooms/{room}/schedule`                                  | `set_schedule`                              | yes      |
+| `hops` `PUT homes/{home}/settings/away/rooms/{room}`                              | `set_away_temperature`                      | no       |
 | `my` `PUT homes/{home}/presenceLock` `{homePresence}` / `DELETE`                  | `set_presence`                              | no       |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`       | `set_hot_water` boost                       | yes      |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`             | `set_hot_water` stop_boost, resume_schedule | yes      |
@@ -99,6 +101,12 @@ durationInSeconds? } }`. `TIMER` with `durationInSeconds` and `DELETE manualCont
 - **schedule**: `{ dayType, daySchedule: [{ dayType, start: 'HH:MM', end: 'HH:MM' | '24:00',
 setting }] }`, one whole day per call. Writing back an unchanged day leaves it unchanged
   (verified).
+- **away settings** (per room): GET answers `{ roomId, mode: 'ON' | 'OFF', awayTemperatureCelsius,
+preheatingLevel }`; PUT takes the same without `roomId`. Sources: `mattdavis90/node-tado-client`
+  (`get`/`setAwayConfiguration`) and `rleatherb/ha-tado-x-enhanced`, which sends a null
+  temperature for OFF and always sends `preheatingLevel` (e.g. `BALANCE`). An older fixture shows
+  OFF with `0` and no `preheatingLevel`, so both are read leniently. The accepted temperature
+  range and steps are unknown; the tool allows 5–25 °C in 0.1 °C steps. Not yet verified live.
 
 ## Quirks found in live tests
 

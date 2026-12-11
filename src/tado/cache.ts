@@ -13,6 +13,7 @@ export type CacheKind =
   | 'phones' // mobile devices at home
   | 'hotWater'
   | 'schedule' // one room's weekly schedule
+  | 'awaySettings' // one room's away temperature: changed by hand, rarely
   | 'heatingTime'
   | 'dayReportRecent' // today or yesterday: still changing
   | 'dayReportPast'; // two or more days old: final
@@ -30,6 +31,7 @@ export const LIFETIMES: Record<CacheKind, readonly [number, number]> = {
   phones: [60 * MINUTE, 15 * MINUTE],
   hotWater: [15 * MINUTE, 2 * MINUTE],
   schedule: [24 * HOUR, 6 * HOUR],
+  awaySettings: [24 * HOUR, 6 * HOUR],
   heatingTime: [60 * MINUTE, 15 * MINUTE],
   dayReportRecent: [30 * MINUTE, 15 * MINUTE],
   dayReportPast: [30 * 24 * HOUR, 30 * 24 * HOUR],
