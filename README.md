@@ -15,6 +15,7 @@ a manual setting ends at the next schedule change by default.
 | `list_rooms`             | Rooms with a `roomId`, their devices (model, connection, battery) and the bridge.                    |
 | `get_room_state`         | Live temperature, humidity, target, heating power, manual/boost, open window; all rooms in one call. |
 | `get_schedule`           | One room's weekly schedule: time blocks per day with power and target temperature.                   |
+| `get_away_temperature`   | One room's away setting: the temperature it's kept at while nobody is home, or off.                  |
 | `get_room_history`       | One room's day: hourly temperature and humidity, heating periods, setpoints, events.                 |
 | `get_heating_time`       | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call.                   |
 | `get_weather`            | Outside temperature, solar intensity and condition at the home.                                      |
@@ -36,6 +37,7 @@ Write tools (they change your heating; MCP clients ask before calling them):
 | `set_presence`         | Set the home to HOME or AWAY by hand, or back to auto (geofencing).                                    |
 | `set_hot_water`        | Boost hot water (60 min), stop a boost, set a temperature, or resume the schedule.                     |
 | `set_schedule`         | Replace one day of a room's weekly schedule (00:00–24:00); returns the old blocks to undo.             |
+| `set_away_temperature` | Set one room's away temperature (5–25 °C) or no heating while away; returns the old setting to undo.   |
 
 tado limits API calls per account per day (100, or 20,000 with a tado subscription), shared by
 every app on the account. The server reads tado's `ratelimit` headers on every call, stops calling

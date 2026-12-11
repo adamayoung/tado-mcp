@@ -16,6 +16,7 @@ tado data carries `asOf`, plus `stale: true` when the quota ran out and a cached
 | `list_rooms`             | `rooms.ts`            | 0–1                              | `topology` 24 h / 6 h                                             |
 | `get_room_state`         | `rooms.ts`            | 0–1 for all rooms                | `roomState` 15 min / 2 min                                        |
 | `get_schedule`           | `rooms.ts`            | 0–1 per room                     | `schedule` 24 h / 6 h                                             |
+| `get_away_temperature`   | `away.ts`             | 0–1 per room                     | `awaySettings` 24 h / 6 h                                         |
 | `get_room_history`       | `history.ts`          | 0–1 per room per day             | `dayReportRecent` 30 / 15 min; `dayReportPast` 30 days            |
 | `get_heating_time`       | `history.ts`          | 0–1 for up to 31 days, all rooms | `heatingTime` 60 / 15 min; `dayReportPast` when the range is past |
 | `get_weather`            | `weather.ts`          | 0–1                              | `weather` 60 / 15 min                                             |
@@ -40,7 +41,8 @@ Every write: annotated `WRITE` or `WRITE_DESTRUCTIVE`, `runTool(..., { write: tr
 the cache entries it changed (also after a failed write, which may have landed, but not after a
 quota refusal, which sent nothing), and returns the previous state plus how to undo it.
 `set_schedule` re-reads a schedule cached more than 5 minutes ago, and refuses to write when the
-current day couldn't be passed back as an undo. Presence writes forget room state too (away
+current day couldn't be passed back as an undo. `set_away_temperature` also re-reads after 5
+minutes, and sends back the room's current `preheatingLevel` unchanged. Presence writes forget room state too (away
 temperatures change every room). Hot water `setpoint` and manual presence are the exceptions to
 "ends at the next schedule change": they hold until changed back.
 
@@ -52,6 +54,7 @@ temperatures change every room). Hot water `setpoint` and manual presence are th
 | `boost_heating`        | `WRITE`             | quickActions/boost: every room, 30 min (no per-room boost on tado X)                                               | `resume_schedule` without `roomId`                                 |
 | `turn_off_heating`     | `WRITE_DESTRUCTIVE` | quickActions/allOff, until resumed                                                                                 | `resume_schedule` without `roomId`                                 |
 | `set_schedule`         | `WRITE_DESTRUCTIVE` | one whole day of one room, 00:00–24:00, 1–20 blocks, 0.1 °C steps                                                  | call again with `previousBlocks`                                   |
+| `set_away_temperature` | `WRITE`             | away settings PUT `{mode, awayTemperatureCelsius, preheatingLevel}`; 5–25 °C, 0.1 °C steps, or OFF                 | call again with `previous`                                         |
 | `set_presence`         | `WRITE`             | presenceLock PUT HOME/AWAY, or DELETE for auto (needs Auto-Assist)                                                 | set the `previous` mode/presence                                   |
 | `set_hot_water`        | `WRITE`             | boost (60 min), stop_boost (= resumeSchedule), setpoint (manualControl), resume_schedule                           | the `undo` hint in the answer                                      |
 
