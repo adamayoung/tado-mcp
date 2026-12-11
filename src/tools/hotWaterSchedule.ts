@@ -3,6 +3,7 @@ import { id, parse } from '../tado/api.js';
 import { isTadoError } from '../tado/errors.js';
 import { jsonResult, READ_ONLY, runTool } from './result.js';
 import { cached, freshness, homeIdInput, resolveHome } from './shared.js';
+import type { ToolContext } from '../mcp/context.js';
 import type { ToolModule } from './types.js';
 
 const text = z.string().max(32);
@@ -20,6 +21,33 @@ type HotWaterSchedule = z.infer<typeof HotWaterScheduleResponse>;
 
 /** null: the home has no hot water controlled by tado (hops answers 404). */
 type Loaded = HotWaterSchedule | null;
+
+export const hotWaterScheduleKey = (homeId: number) => `dhwSchedule:${homeId}`;
+
+/** The weekly hot water schedule, cached; set_hot_water_schedule reads it too and forgets it. */
+export function loadHotWaterSchedule(context: ToolContext, homeId: number, maxAgeMs?: number) {
+  return cached<Loaded>(
+    context,
+    'schedule',
+    hotWaterScheduleKey(homeId),
+    async () => {
+      try {
+        return parse(
+          HotWaterScheduleResponse,
+          await context.tado.get(
+            'hops',
+            `homes/${id(homeId)}/programmer/domesticHotWater/schedule`,
+          ),
+        );
+      } catch (error) {
+        // Remember "no hot water" so asking again costs nothing.
+        if (isTadoError(error, 'not_found')) return null;
+        throw error;
+      }
+    },
+    maxAgeMs,
+  );
+}
 
 const DAYS = ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'];
 
@@ -86,26 +114,7 @@ export const hotWaterScheduleTools: ToolModule = {
       ({ homeId }) =>
         runTool(context, 'get_hot_water_schedule', async () => {
           const home = resolveHome(context, homeId);
-          const result = await cached<Loaded>(
-            context,
-            'schedule',
-            `dhwSchedule:${home.id}`,
-            async () => {
-              try {
-                return parse(
-                  HotWaterScheduleResponse,
-                  await context.tado.get(
-                    'hops',
-                    `homes/${id(home.id)}/programmer/domesticHotWater/schedule`,
-                  ),
-                );
-              } catch (error) {
-                // Remember "no hot water" so asking again costs nothing.
-                if (isTadoError(error, 'not_found')) return null;
-                throw error;
-              }
-            },
-          );
+          const result = await loadHotWaterSchedule(context, home.id);
           const details = { tadoCalls: result.fromCache ? 0 : 1, stale: result.stale };
           if (result.value === null) {
             return jsonResult(
