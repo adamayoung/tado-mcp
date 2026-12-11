@@ -135,6 +135,7 @@ export const awayTools: ToolModule = {
                 : { preheatingLevel: previous.preheatingLevel }),
             };
 
+            let refusedForQuota = false;
             try {
               await context.tado.send(
                 'PUT',
@@ -143,6 +144,7 @@ export const awayTools: ToolModule = {
                 body,
               );
             } catch (error) {
+              refusedForQuota = isTadoError(error, 'rate_limited');
               if (
                 isTadoError(error, 'rejected') &&
                 (error.status === 400 || error.status === 422)
@@ -155,8 +157,8 @@ export const awayTools: ToolModule = {
               }
               throw error;
             } finally {
-              // Forget even after a failure: the write may have landed.
-              forget(context, ['awaySettings', awayKey(home.id, roomId)]);
+              // Forget even after a failure, which may have landed; a quota refusal sent nothing.
+              if (!refusedForQuota) forget(context, ['awaySettings', awayKey(home.id, roomId)]);
             }
 
             const { asOf, ...stale } = freshness(current);

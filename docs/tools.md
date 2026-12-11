@@ -31,6 +31,9 @@ tado data carries `asOf`, plus `stale: true` when the quota ran out and a cached
 
 Notes:
 
+- `list_rooms` gives each device's `serialNumber` (the id the device writes take), firmware, and
+  for valves and sensors `measuredCelsius` (the device's own reading, as of `asOf`, so possibly
+  hours old), `offsetCelsius` and `childLock`.
 - `get_room_state` returns every room from one call; ask for all rooms rather than one at a time.
 - `get_room_history` trims tado's day report (which starts ~23:45 the day before) to the local day
   and returns hourly temperature and humidity, heating periods, setpoints and events.
@@ -48,12 +51,14 @@ Every write: annotated `WRITE`, `WRITE_ADD` (adds an entry; not idempotent) or `
 the cache entries it changed (also after a failed write, which may have landed, but not after a
 quota refusal, which sent nothing), and returns the previous state plus how to undo it.
 `set_schedule` and `set_hot_water_schedule` re-read a schedule cached more than 5 minutes ago, and refuse to write when the
-current day couldn't be passed back as an undo. `set_away_temperature` also re-reads after 5
-minutes, and sends back the room's current `preheatingLevel` unchanged. `set_holiday_mode` is the one write that reads after writing: tado can answer OK to a holiday PATCH
+current day couldn't be passed back as an undo. `set_away_temperature`, `set_temperature_offset` and `set_child_lock` also re-read after 5
+minutes; `set_away_temperature` sends back the room's current `preheatingLevel` unchanged. `set_holiday_mode` is the one write that reads after writing: tado can answer OK to a holiday PATCH
 without saving it, so it re-reads (a GET; the write is never repeated) and returns an error if
 the enabled state or dates didn't stick, or `verified: false` if the read-back failed. Presence writes forget room state too (away
-temperatures change every room). Hot water `setpoint` and manual presence are the exceptions to
-"ends at the next schedule change": they hold until changed back.
+temperatures change every room). Hot water `setpoint`, manual presence, away temperatures, temperature offsets and child locks are
+the exceptions to "ends at the next schedule change": they hold until changed back. A
+temperature offset also forgets room state and air comfort, since it shifts the reported
+temperature.
 
 | Tool                     | Annotation          | What it sends                                                                                                                            | Undo                                                               |
 | ------------------------ | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -65,18 +70,23 @@ temperatures change every room). Hot water `setpoint` and manual presence are th
 | `set_schedule`           | `WRITE_DESTRUCTIVE` | one whole day of one room, 00:00–24:00, 1–20 blocks, 0.1 °C steps                                                                        | call again with `previousBlocks`                                   |
 | `set_hot_water_schedule` | `WRITE_DESTRUCTIVE` | one whole day of the hot water schedule, 00:00–24:00, 1–20 ON/OFF blocks (`hotWaterScheduleControl.ts`); forgets the hot water state too | call again with `previousBlocks`                                   |
 | `set_away_temperature`   | `WRITE`             | away settings PUT `{mode, awayTemperatureCelsius, preheatingLevel}`; 5–25 °C, 0.1 °C steps, or OFF                                       | call again with `previous`                                         |
+| `set_temperature_offset` | `WRITE`             | device PATCH `{temperatureOffset}`; −9.9 to 9.9 °C, 0.1 °C steps; valves and sensors only                                                | call again with `previous.offsetCelsius`                           |
+| `set_child_lock`         | `WRITE`             | device PATCH `{childLockEnabled}`; valves only                                                                                           | call again with `previous.childLock`                               |
 | `set_holiday_mode`       | `WRITE_DESTRUCTIVE` | holidayMode PATCH `{enabled}`, plus `startDate`/`endDate` (UTC) when dates change; then reads it back                                    | call again with `previous`                                         |
 | `set_presence`           | `WRITE`             | presenceLock PUT HOME/AWAY, or DELETE for auto (needs Auto-Assist)                                                                       | set the `previous` mode/presence                                   |
 | `set_hot_water`          | `WRITE`             | boost (60 min), stop_boost (= resumeSchedule), setpoint (manualControl), resume_schedule                                                 | the `undo` hint in the answer                                      |
+| `add_energy_tariff`      | `WRITE_ADD`         | tariffs POST `{unit, startDate, endDate?, tariffInCents}`; m3 or kWh, price 0–1000 minor units, 2 decimals; 1 call                       | `delete_energy_tariff` with the new `tariffId`                     |
+| `delete_energy_tariff`   | `WRITE_DESTRUCTIVE` | tariffs DELETE `{tariffId}` after finding it in the tariffs list (0–2 reads)                                                             | `add_energy_tariff` with `previous`                                |
+| `add_meter_reading`      | `WRITE_ADD`         | meterReadings POST `{date, reading}`; date defaults to today in the home, never future; 1 call                                           | `delete_meter_reading` with the new `readingId`                    |
+| `delete_meter_reading`   | `WRITE_DESTRUCTIVE` | meterReadings DELETE `{readingId}` after finding it in the readings list (0–2 reads)                                                     | `add_meter_reading` with `previous`                                |
 
-Audit `details` hold counts and flags only (`tadoCalls`, `allRooms`, `off`, `until`, `action`, `verified`),
-never ids, temperatures or presence.
-| `add_energy_tariff` | `WRITE_ADD` | tariffs POST `{unit, startDate, endDate?, tariffInCents}`; m3 or kWh, price 0–1000 minor units, 2 decimals; 1 call | `delete_energy_tariff` with the new `tariffId` |
-| `delete_energy_tariff` | `WRITE_DESTRUCTIVE` | tariffs DELETE `{tariffId}` after finding it in the tariffs list (0–2 reads) | `add_energy_tariff` with `previous` |
-| `add_meter_reading` | `WRITE_ADD` | meterReadings POST `{date, reading}`; date defaults to today in the home, never future; 1 call | `delete_meter_reading` with the new `readingId` |
-| `delete_meter_reading` | `WRITE_DESTRUCTIVE` | meterReadings DELETE `{readingId}` after finding it in the readings list (0–2 reads) | `add_meter_reading` with `previous` |
 Energy IQ writes have no schedule to end at: an added tariff or reading stays until deleted. The
-`action`), never ids, temperatures, presence, prices or meter readings.
+deletes look the id up in the cached list first (an unknown id is refused without a DELETE; when
+the cached list lacks it, the list is read once more in case it was added in the app). A 400 or
+422, or a 2xx answer with a `message` and no `id`, is reported as refused with nothing saved.
+
+Audit `details` hold counts and flags only (`tadoCalls`, `allRooms`, `off`, `until`, `action`,
+`verified`), never ids, temperatures, presence, prices or meter readings.
 
 ## Adding a tool
 

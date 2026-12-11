@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ToolContext } from '../mcp/context.js';
-import { id } from '../tado/api.js';
+import { id, parse } from '../tado/api.js';
+import type { Cached } from '../tado/cache.js';
 import { TadoError } from '../tado/errors.js';
 import { jsonResult, READ_ONLY, runTool } from './result.js';
 import { cached, freshness, homeIdInput, resolveHome, roomIdInput } from './shared.js';
@@ -36,9 +37,13 @@ const Device = z.object({
   connection: z.object({ state: text.nullable().optional() }).nullable().optional(),
   batteryState: text.nullable().optional(),
   mountingState: text.nullable().optional(),
-  childLockEnabled: z.boolean().nullable().optional(),
+  firmwareVersion: text.nullable().optional(),
+  // Lenient: only valves and sensors have these, and no source pins their types down.
+  temperatureAsMeasured: z.number().nullish().catch(null),
+  temperatureOffset: z.number().nullish().catch(null),
+  childLockEnabled: z.boolean().nullish().catch(null),
 });
-type Device = z.infer<typeof Device>;
+export type Device = z.infer<typeof Device>;
 
 const RoomsAndDevicesResponse = z.object({
   rooms: z
@@ -53,6 +58,7 @@ const RoomsAndDevicesResponse = z.object({
     .max(100),
   otherDevices: z.array(Device).max(50).optional(),
 });
+type RoomsAndDevices = z.infer<typeof RoomsAndDevicesResponse>;
 
 const Room = z.object({
   id: z.number().int(),
@@ -97,12 +103,6 @@ const ScheduleResponse = z.object({
     .max(500),
 });
 
-function parse<T>(schema: z.ZodType<T>, body: unknown): T {
-  const parsed = schema.safeParse(body);
-  if (!parsed.success) throw new TadoError('upstream', 'Unexpected answer from tado');
-  return parsed.data;
-}
-
 /** tado X device type codes, in words. Unknown codes pass through. */
 const DEVICE_TYPES: Record<string, string> = {
   IB02: 'Bridge X',
@@ -115,13 +115,49 @@ const DEVICE_TYPES: Record<string, string> = {
 function device(raw: Device) {
   const type = raw.type ?? 'unknown';
   return {
+    // The id set_temperature_offset and set_child_lock take.
+    ...(raw.serialNumber === undefined ? {} : { serialNumber: raw.serialNumber }),
     type,
     model: DEVICE_TYPES[type] ?? type,
     connected: raw.connection?.state === 'CONNECTED',
     ...(raw.batteryState == null ? {} : { battery: raw.batteryState }),
     ...(raw.mountingState == null ? {} : { mounting: raw.mountingState }),
+    ...(raw.firmwareVersion == null ? {} : { firmware: raw.firmwareVersion }),
+    ...(raw.temperatureAsMeasured == null ? {} : { measuredCelsius: raw.temperatureAsMeasured }),
+    ...(raw.temperatureOffset == null ? {} : { offsetCelsius: raw.temperatureOffset }),
     ...(raw.childLockEnabled == null ? {} : { childLock: raw.childLockEnabled }),
   };
+}
+
+export const topologyKey = (homeId: number) => `roomsAndDevices:${homeId}`;
+
+/** Rooms and their devices in one hops call; the device writes read it too and forget it. */
+export function loadTopology(
+  context: ToolContext,
+  homeId: number,
+  maxAgeMs?: number,
+): Promise<Cached<RoomsAndDevices>> {
+  return cached(
+    context,
+    'topology',
+    topologyKey(homeId),
+    async () =>
+      parse(
+        RoomsAndDevicesResponse,
+        await context.tado.get('hops', `homes/${id(homeId)}/roomsAndDevices`),
+      ),
+    maxAgeMs,
+  );
+}
+
+/** Every device in the home, in rooms or not, with the room it is in. */
+export function allDevices(topology: RoomsAndDevices): { roomId: number | null; device: Device }[] {
+  return [
+    ...topology.rooms.flatMap((room) =>
+      (room.devices ?? []).map((device) => ({ roomId: room.roomId, device })),
+    ),
+    ...(topology.otherDevices ?? []).map((device) => ({ roomId: null, device })),
+  ];
 }
 
 function setting(raw: z.infer<typeof Setting>) {
@@ -218,21 +254,19 @@ export const roomTools: ToolModule = {
         title: 'List rooms',
         description:
           'List the rooms in a home, each with a roomId for the other tools, its name and its ' +
-          'devices (model, connected or not, battery state), plus devices not in a room such ' +
-          'as the bridge. Cached for hours, so usually costs no tado API calls. For live ' +
-          'temperatures use get_room_state.',
+          'devices, plus devices not in a room such as the bridge. Each device has its ' +
+          'serialNumber (the id set_temperature_offset and set_child_lock take), model, ' +
+          'connected or not, battery state, firmware, and for valves and sensors the ' +
+          'temperature it measures (measuredCelsius, °C, as of asOf), its temperature offset ' +
+          '(offsetCelsius, °C) and child lock. Cached for hours, so usually costs no tado API ' +
+          'calls. For live room temperatures use get_room_state.',
         inputSchema: { homeId: homeIdInput },
         annotations: READ_ONLY,
       },
       ({ homeId }) =>
         runTool(context, 'list_rooms', async () => {
           const home = resolveHome(context, homeId);
-          const result = await cached(context, 'topology', `roomsAndDevices:${home.id}`, async () =>
-            parse(
-              RoomsAndDevicesResponse,
-              await context.tado.get('hops', `homes/${id(home.id)}/roomsAndDevices`),
-            ),
-          );
+          const result = await loadTopology(context, home.id);
           const rooms = result.value.rooms.map((room) => {
             const defaultEnd = termination(room.deviceManualControlTermination);
             return {

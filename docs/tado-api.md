@@ -59,7 +59,7 @@ same numbers (**verified**).
 | -------------------------------------------------------------- | -------------------------------------------------- | ------------------------------- |
 | `my` `GET me`                                                  | sign-in                                            | none                            |
 | `my` `GET homes/{home}`                                        | sign-in                                            | none                            |
-| `hops` `GET homes/{home}/roomsAndDevices`                      | `list_rooms`                                       | `topology`                      |
+| `hops` `GET homes/{home}/roomsAndDevices`                      | `list_rooms`, device write "before"                | `topology`                      |
 | `hops` `GET homes/{home}/rooms`                                | `get_room_state`, write "before"                   | `roomState`                     |
 | `hops` `GET homes/{home}/rooms/{room}/schedule`                | `get_schedule`, `set_schedule`                     | `schedule`                      |
 | `hops` `GET homes/{home}/settings/away/rooms/{room}`           | `get_away_temperature`, write "before"             | `awaySettings`                  |
@@ -81,26 +81,28 @@ same numbers (**verified**).
 The others follow the community sources; confirm them the first time they're used for real and
 update this table.
 
-| Endpoint                                                                          | Tool                                        | Verified |
-| --------------------------------------------------------------------------------- | ------------------------------------------- | -------- |
-| `hops` `POST homes/{home}/rooms/{room}/manualControl`                             | `set_room_temperature`                      | yes      |
-| `hops` `DELETE homes/{home}/rooms/{room}/manualControl`                           | `resume_schedule` (one room)                | yes      |
-| `hops` `POST homes/{home}/quickActions/resumeSchedule`                            | `resume_schedule` (all rooms)               | no       |
-| `hops` `POST` / `DELETE homes/{home}/rooms/{room}/openWindow`                     | `set_open_window`                           | no       |
-| `hops` `POST homes/{home}/quickActions/boost`                                     | `boost_heating`                             | no       |
-| `hops` `POST homes/{home}/quickActions/allOff`                                    | `turn_off_heating`                          | no       |
-| `hops` `POST homes/{home}/rooms/{room}/schedule`                                  | `set_schedule`                              | yes      |
-| `hops` `PUT homes/{home}/programmer/domesticHotWater/schedule`                    | `set_hot_water_schedule`                    | no       |
-| `hops` `PUT homes/{home}/settings/away/rooms/{room}`                              | `set_away_temperature`                      | no       |
-| `hops` `PATCH homes/{home}/settings/holidayMode`                                  | `set_holiday_mode`                          | no       |
-| `my` `PUT homes/{home}/presenceLock` `{homePresence}` / `DELETE`                  | `set_presence`                              | no       |
-| `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`       | `set_hot_water` boost                       | yes      |
-| `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`             | `set_hot_water` stop_boost, resume_schedule | yes      |
-| `hops` `POST homes/{home}/programmer/domesticHotWater/manualControl` `{setpoint}` | `set_hot_water` setpoint                    | no       |
-| `energy` `POST homes/{home}/tariffs`                                              | `add_energy_tariff`                         | no       |
-| `energy` `DELETE homes/{home}/tariffs/{tariffId}`                                 | `delete_energy_tariff`                      | no       |
-| `energy` `POST homes/{home}/meterReadings`                                        | `add_meter_reading`                         | no       |
-| `energy` `DELETE homes/{home}/meterReadings/{readingId}`                          | `delete_meter_reading`                      | no       |
+| Endpoint                                                                           | Tool                                        | Verified |
+| ---------------------------------------------------------------------------------- | ------------------------------------------- | -------- |
+| `hops` `POST homes/{home}/rooms/{room}/manualControl`                              | `set_room_temperature`                      | yes      |
+| `hops` `DELETE homes/{home}/rooms/{room}/manualControl`                            | `resume_schedule` (one room)                | yes      |
+| `hops` `POST homes/{home}/quickActions/resumeSchedule`                             | `resume_schedule` (all rooms)               | no       |
+| `hops` `POST` / `DELETE homes/{home}/rooms/{room}/openWindow`                      | `set_open_window`                           | no       |
+| `hops` `POST homes/{home}/quickActions/boost`                                      | `boost_heating`                             | no       |
+| `hops` `POST homes/{home}/quickActions/allOff`                                     | `turn_off_heating`                          | no       |
+| `hops` `POST homes/{home}/rooms/{room}/schedule`                                   | `set_schedule`                              | yes      |
+| `hops` `PUT homes/{home}/programmer/domesticHotWater/schedule`                     | `set_hot_water_schedule`                    | no       |
+| `hops` `PUT homes/{home}/settings/away/rooms/{room}`                               | `set_away_temperature`                      | no       |
+| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{temperatureOffset}` | `set_temperature_offset`                    | no       |
+| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{childLockEnabled}`  | `set_child_lock`                            | no       |
+| `hops` `PATCH homes/{home}/settings/holidayMode`                                   | `set_holiday_mode`                          | no       |
+| `my` `PUT homes/{home}/presenceLock` `{homePresence}` / `DELETE`                   | `set_presence`                              | no       |
+| `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`        | `set_hot_water` boost                       | yes      |
+| `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`              | `set_hot_water` stop_boost, resume_schedule | yes      |
+| `hops` `POST homes/{home}/programmer/domesticHotWater/manualControl` `{setpoint}`  | `set_hot_water` setpoint                    | no       |
+| `energy` `POST homes/{home}/tariffs`                                               | `add_energy_tariff`                         | no       |
+| `energy` `DELETE homes/{home}/tariffs/{tariffId}`                                  | `delete_energy_tariff`                      | no       |
+| `energy` `POST homes/{home}/meterReadings`                                         | `add_meter_reading`                         | no       |
+| `energy` `DELETE homes/{home}/meterReadings/{readingId}`                           | `delete_meter_reading`                      | no       |
 
 Body shapes:
 
@@ -130,6 +132,13 @@ roomSettings, hotWaterSettings }` (ISO times in UTC), or `{}` when no holiday wa
   change without applying it, so `set_holiday_mode` always reads back. The same source reports
   that tado can leave hot water OFF (not back on its schedule) after a holiday ends. The room and
   hot water settings' shape is undocumented, so they're passed through. Not yet verified live.
+
+- **device settings**: `PATCH roomsAndDevices/devices/{serial}` with `{ temperatureOffset }` and/or
+  `{ childLockEnabled }`. Sources: `HeeroML/ha-tado-x` `docs/API.md` and
+  `banter240/tado_hijack` (both fields in one body). Offset range −9.9 to 9.9 per HeeroML; the
+  server limit is unknown. `roomsAndDevices` devices carry `temperatureAsMeasured` and
+  `temperatureOffset` (VA04, SU04) and `childLockEnabled` (VA04). Serials are validated with
+  `serial()` before they go into a path. Not yet verified live.
 
 ### Energy IQ (community-sourced, not verified live)
 

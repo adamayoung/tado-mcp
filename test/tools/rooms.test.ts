@@ -115,7 +115,7 @@ const quotaUsedUp = () =>
     },
   });
 
-const NAMES = ['Living Room', 'Bedroom', 'VA0000000001', 'IB0000000001', '19.87', '20.25'];
+const NAMES = ['Living Room', 'Bedroom', 'VA0000000001', 'IB0000000001', '19.87', '20.25', '20.12'];
 
 describe('list_rooms', () => {
   it('lists rooms and devices from one bulk call, then from cache', async () => {
@@ -132,11 +132,15 @@ describe('list_rooms', () => {
           name: 'Living Room',
           devices: [
             {
+              serialNumber: 'VA0000000001',
               type: 'VA04',
               model: 'Radiator Valve X',
               connected: true,
               battery: 'NORMAL',
               mounting: 'CALIBRATED',
+              firmware: '245.1',
+              measuredCelsius: 20.12,
+              offsetCelsius: 0,
               childLock: false,
             },
           ],
@@ -152,7 +156,9 @@ describe('list_rooms', () => {
       devicesNeedingAttention: 1,
       asOf: '2026-12-09T12:00:00.000Z',
     });
-    expect(JSON.stringify(first.structuredContent)).not.toContain('VA0000000001');
+    const second = (first.structuredContent as { rooms: { devices: object[] }[] }).rooms[1];
+    expect(second?.devices[0]).not.toHaveProperty('measuredCelsius');
+    expect(second?.devices[0]).not.toHaveProperty('childLock');
     expect(tado.state.requests).toEqual([`hops /homes/${HOME_ID}/roomsAndDevices`]);
 
     await call('list_rooms', { homeId: HOME_ID });
