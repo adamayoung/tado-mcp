@@ -54,22 +54,22 @@ same numbers (**verified**).
 
 ### Reads
 
-| Endpoint                                                       | Tool(s)                                | Cache kind                      |
-| -------------------------------------------------------------- | -------------------------------------- | ------------------------------- |
-| `my` `GET me`                                                  | sign-in                                | none                            |
-| `my` `GET homes/{home}`                                        | sign-in                                | none                            |
-| `hops` `GET homes/{home}/roomsAndDevices`                      | `list_rooms`                           | `topology`                      |
-| `hops` `GET homes/{home}/rooms`                                | `get_room_state`, write "before"       | `roomState`                     |
-| `hops` `GET homes/{home}/rooms/{room}/schedule`                | `get_schedule`, `set_schedule`         | `schedule`                      |
-| `hops` `GET homes/{home}/settings/away/rooms/{room}`           | `get_away_temperature`, write "before" | `awaySettings`                  |
-| `my` `GET homes/{home}/zones/{room}/dayReport?date=`           | `get_room_history`                     | `dayReportRecent` / `Past`      |
-| `minder` `GET homes/{home}/runningTimes?from=&to=`             | `get_heating_time` (**verified**)      | `heatingTime` / `dayReportPast` |
-| `my` `GET homes/{home}/weather`                                | `get_weather`                          | `weather`                       |
-| `hops` `GET homes/{home}/airComfort`                           | `get_air_comfort`                      | `airComfort`                    |
-| `my` `GET homes/{home}/state`                                  | `get_presence`, `set_presence`         | `presence`                      |
-| `my` `GET homes/{home}/mobileDevices`                          | `get_presence`                         | `phones`                        |
-| `hops` `GET homes/{home}/programmer/domesticHotWater/state`    | `get_hot_water_state`, `set_hot_water` | `hotWater`                      |
-| `hops` `GET homes/{home}/programmer/domesticHotWater/schedule` | `get_hot_water_schedule`               | `schedule`                      |
+| Endpoint                                                       | Tool(s)                                            | Cache kind                      |
+| -------------------------------------------------------------- | -------------------------------------------------- | ------------------------------- |
+| `my` `GET me`                                                  | sign-in                                            | none                            |
+| `my` `GET homes/{home}`                                        | sign-in                                            | none                            |
+| `hops` `GET homes/{home}/roomsAndDevices`                      | `list_rooms`                                       | `topology`                      |
+| `hops` `GET homes/{home}/rooms`                                | `get_room_state`, write "before"                   | `roomState`                     |
+| `hops` `GET homes/{home}/rooms/{room}/schedule`                | `get_schedule`, `set_schedule`                     | `schedule`                      |
+| `hops` `GET homes/{home}/settings/away/rooms/{room}`           | `get_away_temperature`, write "before"             | `awaySettings`                  |
+| `my` `GET homes/{home}/zones/{room}/dayReport?date=`           | `get_room_history`                                 | `dayReportRecent` / `Past`      |
+| `minder` `GET homes/{home}/runningTimes?from=&to=`             | `get_heating_time` (**verified**)                  | `heatingTime` / `dayReportPast` |
+| `my` `GET homes/{home}/weather`                                | `get_weather`                                      | `weather`                       |
+| `hops` `GET homes/{home}/airComfort`                           | `get_air_comfort`                                  | `airComfort`                    |
+| `my` `GET homes/{home}/state`                                  | `get_presence`, `set_presence`                     | `presence`                      |
+| `my` `GET homes/{home}/mobileDevices`                          | `get_presence`                                     | `phones`                        |
+| `hops` `GET homes/{home}/programmer/domesticHotWater/state`    | `get_hot_water_state`, `set_hot_water`             | `hotWater`                      |
+| `hops` `GET homes/{home}/programmer/domesticHotWater/schedule` | `get_hot_water_schedule`, `set_hot_water_schedule` | `schedule`                      |
 
 ### Writes
 
@@ -86,6 +86,7 @@ update this table.
 | `hops` `POST homes/{home}/quickActions/boost`                                     | `boost_heating`                             | no       |
 | `hops` `POST homes/{home}/quickActions/allOff`                                    | `turn_off_heating`                          | no       |
 | `hops` `POST homes/{home}/rooms/{room}/schedule`                                  | `set_schedule`                              | yes      |
+| `hops` `PUT homes/{home}/programmer/domesticHotWater/schedule`                    | `set_hot_water_schedule`                    | no       |
 | `hops` `PUT homes/{home}/settings/away/rooms/{room}`                              | `set_away_temperature`                      | no       |
 | `my` `PUT homes/{home}/presenceLock` `{homePresence}` / `DELETE`                  | `set_presence`                              | no       |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`       | `set_hot_water` boost                       | yes      |
@@ -101,6 +102,10 @@ durationInSeconds? } }`. `TIMER` with `durationInSeconds` and `DELETE manualCont
 - **schedule**: `{ dayType, daySchedule: [{ dayType, start: 'HH:MM', end: 'HH:MM' | '24:00',
 setting }] }`, one whole day per call. Writing back an unchanged day leaves it unchanged
   (verified).
+- **hot water schedule**: `PUT` (not POST as for rooms) `{ dayType, daySchedule: [{ start,
+end, power: 'ON' | 'OFF' }] }`, one whole day per call, no `dayType` inside the blocks and no
+  temperature. Source: `banter240/tado_hijack` `docs/tadox_api_collection.json` (recorded 204),
+  which also shows adjacent blocks of the same power are accepted. Not yet verified live.
 - **away settings** (per room): GET answers `{ roomId, mode: 'ON' | 'OFF', awayTemperatureCelsius,
 preheatingLevel }`; PUT takes the same without `roomId`. Sources: `mattdavis90/node-tado-client`
   (`get`/`setAwayConfiguration`) and `rleatherb/ha-tado-x-enhanced`, which sends a null
