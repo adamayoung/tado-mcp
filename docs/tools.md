@@ -26,6 +26,8 @@ tado data carries `asOf`, plus `stale: true` when the quota ran out and a cached
 | `get_hot_water_state`    | `hotWater.ts`         | 0–1                              | `hotWater` 15 / 2 min                                             |
 | `get_hot_water_schedule` | `hotWaterSchedule.ts` | 0–1                              | `schedule` 24 h / 6 h                                             |
 | `get_api_usage`          | `usage.ts`            | 0                                | reads `QuotaTracker`                                              |
+| `get_energy_tariffs`     | `energy.ts`           | 0–1                              | `energy` 24 h / 6 h                                               |
+| `get_meter_readings`     | `energy.ts`           | 0–1                              | `energy` 24 h / 6 h                                               |
 
 Notes:
 
@@ -34,10 +36,14 @@ Notes:
   and returns hourly temperature and humidity, heating periods, setpoints and events.
 - `get_hot_water_schedule` is the plan only. tado X has no hot water history or relay state.
 - `get_presence` reports phones as at home or not; never locations.
+- `get_energy_tariffs` and `get_meter_readings` read Energy IQ on `energy-insights.tado.com`,
+  known from community clients only and not verified live. Prices are in the currency's minor
+  unit (pence or cents) per m³ or kWh, as tado's `tariffInCents`. `get_meter_readings` returns
+  the newest `limit` (default 20, at most 100) and the `total`.
 
 ## Write tools
 
-Every write: annotated `WRITE` or `WRITE_DESTRUCTIVE`, `runTool(..., { write: true })`, reads the
+Every write: annotated `WRITE`, `WRITE_ADD` (adds an entry; not idempotent) or `WRITE_DESTRUCTIVE`, `runTool(..., { write: true })`, reads the
 "before" state through the cache (0–1 calls), sends exactly one write (never retried), `forget()`s
 the cache entries it changed (also after a failed write, which may have landed, but not after a
 quota refusal, which sent nothing), and returns the previous state plus how to undo it.
@@ -65,6 +71,12 @@ temperatures change every room). Hot water `setpoint` and manual presence are th
 
 Audit `details` hold counts and flags only (`tadoCalls`, `allRooms`, `off`, `until`, `action`, `verified`),
 never ids, temperatures or presence.
+| `add_energy_tariff` | `WRITE_ADD` | tariffs POST `{unit, startDate, endDate?, tariffInCents}`; m3 or kWh, price 0–1000 minor units, 2 decimals; 1 call | `delete_energy_tariff` with the new `tariffId` |
+| `delete_energy_tariff` | `WRITE_DESTRUCTIVE` | tariffs DELETE `{tariffId}` after finding it in the tariffs list (0–2 reads) | `add_energy_tariff` with `previous` |
+| `add_meter_reading` | `WRITE_ADD` | meterReadings POST `{date, reading}`; date defaults to today in the home, never future; 1 call | `delete_meter_reading` with the new `readingId` |
+| `delete_meter_reading` | `WRITE_DESTRUCTIVE` | meterReadings DELETE `{readingId}` after finding it in the readings list (0–2 reads) | `add_meter_reading` with `previous` |
+Energy IQ writes have no schedule to end at: an added tariff or reading stays until deleted. The
+`action`), never ids, temperatures, presence, prices or meter readings.
 
 ## Adding a tool
 

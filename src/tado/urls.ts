@@ -11,6 +11,12 @@ export const TADO_HOPS_URL = 'https://hops.tado.com/';
 export const TADO_MINDER_URL = 'https://minder.tado.com/v1/';
 
 /**
+ * Energy IQ: the gas or electricity tariffs and meter readings a user enters so tado can estimate
+ * heating costs. Known from community clients only.
+ */
+export const TADO_ENERGY_URL = 'https://energy-insights.tado.com/api/';
+
+/**
  * The public OAuth client id that tado documents for REST API access and its own apps use. It has
  * no secret. Overridable with TADO_CLIENT_ID in case tado changes it.
  */

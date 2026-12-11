@@ -19,7 +19,7 @@ per request: new McpServer + StreamableHTTPServerTransport + TadoApi (src/mcp/se
 tool handler (src/tools/*) → runTool → cached(...) → TadoCache → context.tado (TadoApi)
                                                                    │ QuotaTracker reads ratelimit
                                                                    ▼
-                                                     my / hops / minder .tado.com (HTTPS only)
+                                                     my / hops / minder / energy-insights .tado.com (HTTPS only)
 ```
 
 The server is stateless per request: no MCP sessions, JSON responses. The only state shared

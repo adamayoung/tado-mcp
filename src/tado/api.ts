@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { Logger } from '../util/logger.js';
 import { TadoError } from './errors.js';
 import type { QuotaTracker } from './quota.js';
-import { TADO_HOPS_URL, TADO_MINDER_URL, TADO_MY_API_URL } from './urls.js';
+import { TADO_ENERGY_URL, TADO_HOPS_URL, TADO_MINDER_URL, TADO_MY_API_URL } from './urls.js';
 
 const TIMEOUT_MS = 15_000;
 
@@ -23,7 +23,7 @@ export const HomeResponse = z.object({
 });
 export type HomeDetails = z.infer<typeof HomeResponse>;
 
-type Host = 'my' | 'hops' | 'minder';
+type Host = 'my' | 'hops' | 'minder' | 'energy';
 
 export type WriteMethod = 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
@@ -31,6 +31,7 @@ const BASES: Record<Host, string> = {
   my: TADO_MY_API_URL,
   hops: TADO_HOPS_URL,
   minder: TADO_MINDER_URL,
+  energy: TADO_ENERGY_URL,
 };
 
 export interface TadoApiOptions {
@@ -167,6 +168,17 @@ export class TadoApi {
 export function id(value: number): string {
   if (!Number.isSafeInteger(value) || value <= 0) throw new TadoError('invalid', 'Bad id');
   return String(value);
+}
+
+const OPAQUE_ID = /^[A-Za-z0-9-]{1,64}$/;
+
+/**
+ * A tado id that is a string (Energy IQ tariff and meter-reading ids are UUIDs; some clients see
+ * numbers), checked before it goes into a URL path: letters, digits and hyphens only.
+ */
+export function opaqueId(value: string): string {
+  if (!OPAQUE_ID.test(value)) throw new TadoError('invalid', 'Bad id');
+  return value;
 }
 
 /** Validate a tado answer; a shape we do not expect is an upstream failure. */

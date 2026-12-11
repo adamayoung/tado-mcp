@@ -1,4 +1,5 @@
 import { awayTools } from './away.js';
+import { energyTools } from './energy.js';
 import { heatingControlTools } from './heatingControl.js';
 import { historyTools } from './history.js';
 import { holidayTools } from './holiday.js';
@@ -31,5 +32,6 @@ export const defaultToolModules: readonly ToolModule[] = [
   hotWaterScheduleControlTools,
   awayTools,
   holidayTools,
+  energyTools,
   usageTools,
 ];

@@ -3,7 +3,8 @@
 MCP server for tado X smart heating, served over the MCP Streamable HTTP transport. TypeScript,
 ESM, Node >= 22, official `@modelcontextprotocol/sdk`, Express 5, zod 4, vitest. Modelled on
 `adamayoung/smartmeter-mcp` and `adamayoung/icloud-mcp` (same auth, deploy and tool patterns).
-Every tool is shipped and live: 14 read tools and 11 write tools.
+16 read tools and 15 write tools; all are shipped and live except the Energy IQ tools
+(`energy.ts`), which are not yet verified against a real home.
 
 ## Docs and skills
 
@@ -38,10 +39,11 @@ Node 22 and 24, and builds and starts the Docker image. `deploy.yml` (owned sepa
 
 1. **Reads GET, writes are explicit.** Read tools register with `READ_ONLY` (`src/tools/result.ts`)
    and only call `context.tado.get`. Write tools (approved by Adam 2026-12-09) register with
-   `WRITE` (easy to undo) or `WRITE_DESTRUCTIVE` (replaces a schedule, turns everything off), call
-   `context.tado.send`, pass `{ write: true }` to `runTool`, return the previous state so the
-   change can be undone, default to ending at the next schedule change, and `forget()` the cache
-   entries they change instead of refetching. Never retry a write.
+   `WRITE` (easy to undo), `WRITE_ADD` (adds an entry, not idempotent) or `WRITE_DESTRUCTIVE`
+   (replaces a schedule, turns everything off, deletes an entry), call `context.tado.send`, pass
+   `{ write: true }` to `runTool`, return the previous state so the change can be undone, default
+   to ending at the next schedule change where there is one, and `forget()` the cache entries they
+   change instead of refetching. Never retry a write.
 2. **No credentials stored or logged.** There is no Basic auth: tado tokens rotate, so the only way
    in is a bearer token from our OAuth server (`src/oauth/`). A new `McpServer`, transport and
    `TadoApi` per HTTP request.
@@ -82,7 +84,9 @@ Full notes, endpoint by endpoint, in `docs/tado-api.md`. In short:
 - tado X uses `hops.tado.com/homes/{id}/...` (rooms, roomsAndDevices, schedules, manualControl,
   quickActions, airComfort, programmer/domesticHotWater) and `my.tado.com/api/v2/` (`/me`,
   `/homes/{id}` with `generation: LINE_X`, state, presenceLock, weather, mobileDevices,
-  `zones/{room}/dayReport`), plus `minder.tado.com/v1/homes/{id}/runningTimes` for heating time.
+  `zones/{room}/dayReport`), plus `minder.tado.com/v1/homes/{id}/runningTimes` for heating time
+  and `energy-insights.tado.com/api/homes/{id}/` (`tariffs`, `meterReadings`) for Energy IQ
+  (community-sourced; string ids go into paths through `opaqueId()`).
   hops room ids, my `zones/{id}` and minder `zones[].id` are the same numbers.
 - Community references: `github.com/HeeroML/ha-tado-x` `docs/API.md`,
   `github.com/banter240/tado_hijack` `docs/tadox_api_collection.json`.
@@ -107,20 +111,22 @@ src/tado/             auth.ts (device code, refresh), api.ts (TadoApi), quota.ts
                       (TadoCache, lifetimes per CacheKind), session.ts, errors.ts, urls.ts
 src/mcp/              context.ts (ToolContext), server.ts (instructions; rate limits + audit wrapper)
 src/tools/            index.ts (defaultToolModules), types.ts (ToolModule), result.ts (READ_ONLY,
-                      WRITE, WRITE_DESTRUCTIVE, jsonResult, runTool), shared.ts (homeIdInput,
-                      roomIdInput, resolveHome, cached, freshness, forget), dates.ts
+                      WRITE, WRITE_ADD, WRITE_DESTRUCTIVE, jsonResult, runTool), shared.ts
+                      (homeIdInput, roomIdInput, resolveHome, cached, freshness, forget), dates.ts
   reads               homes.ts (list_homes), rooms.ts (list_rooms, get_room_state, get_schedule),
                       history.ts (get_room_history, get_heating_time), weather.ts (get_weather,
                       get_air_comfort), presence.ts (get_presence), hotWater.ts
                       (get_hot_water_state), hotWaterSchedule.ts (get_hot_water_schedule),
                       usage.ts (get_api_usage)
   reads + writes      away.ts (get_away_temperature, set_away_temperature), holiday.ts
-                      (get_holiday_mode, set_holiday_mode; reads back after writing)
+                      (get_holiday_mode, set_holiday_mode; reads back after writing), energy.ts
+                      (get_energy_tariffs, add_energy_tariff, delete_energy_tariff,
+                      get_meter_readings, add_meter_reading, delete_meter_reading)
   writes              heatingControl.ts (set_room_temperature, resume_schedule, set_open_window,
                       boost_heating, turn_off_heating), scheduleControl.ts (set_schedule),
                       hotWaterScheduleControl.ts (set_hot_water_schedule),
                       presenceControl.ts (set_presence, set_hot_water)
-test/                 mirrors src; test/fakeTado.ts fakes login, my, hops and minder over fetch
+test/                 mirrors src; test/fakeTado.ts fakes login, my, hops, minder and energy over fetch
                       (data from state.fixtures keyed `"<host> <path>"`; writes land in
                       state.writes and answer 204 unless a `"<METHOD> <host> <path>"` fixture
                       says otherwise); test/tools/harness.ts connects an MCP client
