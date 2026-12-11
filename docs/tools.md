@@ -17,6 +17,7 @@ tado data carries `asOf`, plus `stale: true` when the quota ran out and a cached
 | `get_room_state`         | `rooms.ts`            | 0–1 for all rooms                | `roomState` 15 min / 2 min                                        |
 | `get_schedule`           | `rooms.ts`            | 0–1 per room                     | `schedule` 24 h / 6 h                                             |
 | `get_away_temperature`   | `away.ts`             | 0–1 per room                     | `awaySettings` 24 h / 6 h                                         |
+| `get_holiday_mode`       | `holiday.ts`          | 0–1                              | `holidayMode` 60 / 15 min                                         |
 | `get_room_history`       | `history.ts`          | 0–1 per room per day             | `dayReportRecent` 30 / 15 min; `dayReportPast` 30 days            |
 | `get_heating_time`       | `history.ts`          | 0–1 for up to 31 days, all rooms | `heatingTime` 60 / 15 min; `dayReportPast` when the range is past |
 | `get_weather`            | `weather.ts`          | 0–1                              | `weather` 60 / 15 min                                             |
@@ -42,7 +43,9 @@ the cache entries it changed (also after a failed write, which may have landed, 
 quota refusal, which sent nothing), and returns the previous state plus how to undo it.
 `set_schedule` and `set_hot_water_schedule` re-read a schedule cached more than 5 minutes ago, and refuse to write when the
 current day couldn't be passed back as an undo. `set_away_temperature` also re-reads after 5
-minutes, and sends back the room's current `preheatingLevel` unchanged. Presence writes forget room state too (away
+minutes, and sends back the room's current `preheatingLevel` unchanged. `set_holiday_mode` is the one write that reads after writing: tado can answer OK to a holiday PATCH
+without saving it, so it re-reads (a GET; the write is never repeated) and returns an error if
+the enabled state or dates didn't stick, or `verified: false` if the read-back failed. Presence writes forget room state too (away
 temperatures change every room). Hot water `setpoint` and manual presence are the exceptions to
 "ends at the next schedule change": they hold until changed back.
 
@@ -56,10 +59,11 @@ temperatures change every room). Hot water `setpoint` and manual presence are th
 | `set_schedule`           | `WRITE_DESTRUCTIVE` | one whole day of one room, 00:00–24:00, 1–20 blocks, 0.1 °C steps                                                                        | call again with `previousBlocks`                                   |
 | `set_hot_water_schedule` | `WRITE_DESTRUCTIVE` | one whole day of the hot water schedule, 00:00–24:00, 1–20 ON/OFF blocks (`hotWaterScheduleControl.ts`); forgets the hot water state too | call again with `previousBlocks`                                   |
 | `set_away_temperature`   | `WRITE`             | away settings PUT `{mode, awayTemperatureCelsius, preheatingLevel}`; 5–25 °C, 0.1 °C steps, or OFF                                       | call again with `previous`                                         |
+| `set_holiday_mode`       | `WRITE_DESTRUCTIVE` | holidayMode PATCH `{enabled}`, plus `startDate`/`endDate` (UTC) when dates change; then reads it back                                    | call again with `previous`                                         |
 | `set_presence`           | `WRITE`             | presenceLock PUT HOME/AWAY, or DELETE for auto (needs Auto-Assist)                                                                       | set the `previous` mode/presence                                   |
 | `set_hot_water`          | `WRITE`             | boost (60 min), stop_boost (= resumeSchedule), setpoint (manualControl), resume_schedule                                                 | the `undo` hint in the answer                                      |
 
-Audit `details` hold counts and flags only (`tadoCalls`, `allRooms`, `off`, `until`, `action`),
+Audit `details` hold counts and flags only (`tadoCalls`, `allRooms`, `off`, `until`, `action`, `verified`),
 never ids, temperatures or presence.
 
 ## Adding a tool
