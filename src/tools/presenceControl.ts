@@ -3,7 +3,7 @@ import type { ToolContext } from '../mcp/context.js';
 import { id } from '../tado/api.js';
 import { isTadoError, TadoError } from '../tado/errors.js';
 import { loadHotWater, summarise } from './hotWater.js';
-import { loadHomeState } from './presence.js';
+import { loadHomeState, presenceMode } from './presence.js';
 import { errorResult, jsonResult, runTool, WRITE } from './result.js';
 import { ASK_TADO_NOW, forget, freshness, homeIdInput, resolveHome } from './shared.js';
 import type { ToolModule } from './types.js';
@@ -96,7 +96,7 @@ export const presenceControlTools: ToolModule = {
             const locked = previous.value.presenceLocked;
             const was = {
               presence: previous.value.presence,
-              mode: locked === false ? 'auto' : 'manual',
+              mode: presenceMode(previous.value),
             };
             return jsonResult(
               {
