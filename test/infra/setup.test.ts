@@ -89,7 +89,7 @@ describe('infra/setup.sh', () => {
     expect(run.deploy).toContain('oauthRedirectUris=https://client.example/callback');
     expect(run.deploy).toContain('customDomain=mcp.example.com');
     expect(run.deploy).toContain('customDomainBound=true');
-    expect(run.index('secret set')).toBe(-1);
+    expect(run.index('keyvault secret set')).toBe(-1);
     expect(run.index('webapp restart')).toBe(-1);
   });
 
@@ -110,10 +110,10 @@ describe('infra/setup.sh', () => {
   it('does not replace secrets when Key Vault cannot be read', () => {
     const run = setup({ FAIL_ON: 'keyvault secret list' });
     expect(run.status).not.toBe(0);
-    expect(run.index('secret set')).toBe(-1);
+    expect(run.index('keyvault secret set')).toBe(-1);
 
     const show = setup({ FAIL_ON: 'keyvault secret show' });
-    expect(show.index('secret set')).toBe(-1);
+    expect(show.index('keyvault secret set')).toBe(-1);
   });
 
   it('works without a custom domain', () => {
@@ -151,8 +151,8 @@ describe('infra/setup.sh', () => {
   ])('refreshes Key Vault references before restarting for a new %s', (_name, env) => {
     const run = setup(env);
     expect(run.status, run.stderr).toBe(0);
-    expect(run.index('secret set')).toBeGreaterThan(-1);
-    expect(run.index(REFRESH)).toBeGreaterThan(run.index('secret set'));
+    expect(run.index('keyvault secret set')).toBeGreaterThan(-1);
+    expect(run.index(REFRESH)).toBeGreaterThan(run.index('keyvault secret set'));
     expect(run.index('webapp restart')).toBeGreaterThan(run.index(REFRESH));
   });
 
