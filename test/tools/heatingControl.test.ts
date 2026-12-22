@@ -99,9 +99,26 @@ describe('set_room_temperature', () => {
     await call('get_room_state', {});
     expect(tado.state.apiCalls).toBe(1);
     await call('set_room_temperature', { roomId: 1, temperatureCelsius: 21 });
-    expect(tado.state.apiCalls).toBe(2); // previous state came from the cache
+    expect(tado.state.apiCalls).toBe(3); // previous state is read fresh, then the write
     await call('get_room_state', {});
-    expect(tado.state.apiCalls).toBe(3);
+    expect(tado.state.apiCalls).toBe(4);
+  });
+
+  it('undoes a change made in the tado app since the last read', async () => {
+    const { call, tado } = await setup();
+    await call('get_room_state', {});
+    tado.state.fixtures.set(ROOMS_KEY, [
+      {
+        ...ROOMS[0],
+        setting: { power: 'OFF', temperature: null },
+        manualControlTermination: { type: 'MANUAL' },
+      },
+    ]);
+    const result = answer(
+      await call('set_room_temperature', { roomId: 1, temperatureCelsius: 21 }),
+    );
+    expect(result.previous).toMatchObject({ mode: 'manual', setting: { power: 'OFF' } });
+    expect(result.undo).toMatch(/off: true and until until_resumed/);
   });
 
   it('turns a room off on a timer', async () => {
@@ -290,6 +307,41 @@ describe('home-wide quick actions', () => {
     ]);
     expect(result).toMatchObject({ boosted: true, minutes: 30 });
   });
+
+  it.each(['boost_heating', 'turn_off_heating'])(
+    '%s says how to put back the manual overrides it replaces',
+    async (tool) => {
+      const { call, tado } = await setup();
+      tado.state.fixtures.set(ROOMS_KEY, [
+        ...ROOMS,
+        {
+          ...ROOMS[0],
+          id: 3,
+          setting: { power: 'ON', temperature: { value: 22.5 } },
+          manualControlTermination: { type: 'TIMER', remainingTimeInSeconds: 1190 },
+        },
+        { ...ROOMS[0], id: 4, manualControlTermination: { type: 'SOMETHING_NEW' } },
+      ]);
+      const { undo } = answer(await call(tool, {}));
+      expect(undo).toMatch(/^resume_schedule without roomId/);
+      expect(undo).toContain(
+        'set_room_temperature with roomId 2, off: true and until until_resumed; ' +
+          'set_room_temperature with roomId 3, temperatureCelsius 22.5, until timer and ' +
+          'durationMinutes 20; roomId 4 had a manual override',
+      );
+      expect(undo).not.toContain('roomId 1');
+    },
+  );
+
+  it.each(['boost_heating', 'turn_off_heating'])(
+    '%s only needs resume_schedule when every room was on its schedule',
+    async (tool) => {
+      const { call, tado } = await setup();
+      tado.state.fixtures.set(ROOMS_KEY, [ROOMS[0]]);
+      const { undo } = answer(await call(tool, {}));
+      expect(undo).toMatch(/^resume_schedule without roomId[^.]*\.$/);
+    },
+  );
 
   it('turns everything off', async () => {
     const { call, tado, lines } = await setup();

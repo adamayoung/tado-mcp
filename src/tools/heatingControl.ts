@@ -5,7 +5,14 @@ import { isTadoError, TadoError } from '../tado/errors.js';
 import type { Home } from '../tado/session.js';
 import { jsonResult, runTool, WRITE, WRITE_DESTRUCTIVE } from './result.js';
 import { loadRooms, roomState } from './rooms.js';
-import { forget, freshness, homeIdInput, resolveHome, roomIdInput } from './shared.js';
+import {
+  ASK_TADO_NOW,
+  forget,
+  freshness,
+  homeIdInput,
+  resolveHome,
+  roomIdInput,
+} from './shared.js';
 import type { ToolModule } from './types.js';
 
 const MIN_CELSIUS = 5;
@@ -19,12 +26,12 @@ const TERMINATIONS = {
 } as const;
 
 /**
- * The state before a write, so the model can tell the user what changed and undo it. Read from
- * the shared room state cache: free when fresh, otherwise one tado call (which also checks the
- * room exists before we write to it).
+ * The state before a write, so the model can tell the user what changed and undo it. Always
+ * asks tado (one call), because a change made in the tado app since the last read would be missing
+ * from the undo. It also checks the room exists before we write to it.
  */
 async function before(context: ToolContext, home: Home, roomId?: number) {
-  const result = await loadRooms(context, home.id);
+  const result = await loadRooms(context, home.id, ASK_TADO_NOW);
   const rooms =
     roomId === undefined ? result.value : result.value.filter((room) => room.id === roomId);
   if (roomId !== undefined && rooms.length === 0) {
@@ -62,35 +69,61 @@ const UNTIL_FOR_TERMINATION: Record<string, keyof typeof TERMINATIONS> = {
   MANUAL: 'until_resumed',
 };
 
+type RoomBefore = ReturnType<typeof roomState>;
+
 /**
- * How to put a room back as it was. A room that was on its schedule goes back with
- * resume_schedule; one that had a manual override gets the same override again.
+ * The set_room_temperature arguments that put a room's manual override back, or undefined when it
+ * had none (or one this tool can't express).
  */
-function roomUndo(previous: ReturnType<typeof roomState> | undefined): string {
-  const resume = 'resume_schedule with this roomId returns the room to its schedule.';
-  if (previous?.mode !== 'manual' || previous.manualControl === undefined) return resume;
+function overrideArguments(previous: RoomBefore | undefined): string | undefined {
+  if (previous?.mode !== 'manual' || previous.manualControl === undefined) return undefined;
   const until = UNTIL_FOR_TERMINATION[previous.manualControl.endsWhen];
   const setting = previous.setting;
-  if (until === undefined || setting === null) return resume;
+  if (until === undefined || setting === null) return undefined;
   const what =
     setting.power === 'OFF'
       ? 'off: true'
       : setting.power === 'ON' && setting.targetCelsius !== null
         ? `temperatureCelsius ${setting.targetCelsius}`
         : undefined;
-  if (what === undefined) return resume;
+  if (what === undefined) return undefined;
+  if (until !== 'timer') return `${what} and until ${until}`;
   const minutes = previous.manualControl.remainingMinutes;
-  if (until === 'timer') {
-    if (minutes === undefined) return resume;
-    return (
-      `The room had a manual override: set_room_temperature with ${what}, until timer and ` +
-      `durationMinutes ${Math.min(Math.max(minutes, 5), 24 * 60)} puts it back; ` +
-      'resume_schedule returns it to its schedule instead.'
-    );
+  if (minutes === undefined) return undefined;
+  return `${what}, until timer and durationMinutes ${Math.min(Math.max(minutes, 5), 24 * 60)}`;
+}
+
+/**
+ * How to put a room back as it was. A room that was on its schedule goes back with
+ * resume_schedule; one that had a manual override gets the same override again.
+ */
+function roomUndo(previous: RoomBefore | undefined): string {
+  const override = overrideArguments(previous);
+  if (override === undefined) {
+    return 'resume_schedule with this roomId returns the room to its schedule.';
   }
   return (
-    `The room had a manual override: set_room_temperature with ${what} and until ${until} ` +
-    'puts it back; resume_schedule returns it to its schedule instead.'
+    `The room had a manual override: set_room_temperature with ${override} puts it back; ` +
+    'resume_schedule returns it to its schedule instead.'
+  );
+}
+
+/**
+ * How to put every room back after a home-wide action. resume_schedule alone would also drop
+ * manual overrides (heating a room that was turned off by hand), so each one is set again after it.
+ */
+function homeUndo(rooms: RoomBefore[], resume: string): string {
+  const manual = rooms.filter((room) => room.mode === 'manual');
+  if (manual.length === 0) return resume;
+  const steps = manual.map((room) => {
+    const override = overrideArguments(room);
+    return override === undefined
+      ? `roomId ${room.roomId} had a manual override these tools can't set again (see previous)`
+      : `set_room_temperature with roomId ${room.roomId}, ${override}`;
+  });
+  return (
+    `${resume} That also drops the manual overrides some rooms had, so do these after it to put ` +
+    `them back: ${steps.join('; ')}.`
   );
 }
 
@@ -107,7 +140,7 @@ export const heatingControlTools: ToolModule = {
           'off, overriding the schedule. By default the override ends at the next scheduled ' +
           'change; it can instead last a number of minutes, or until resumed with ' +
           'resume_schedule. Ask the user before calling. Returns the room as it was before, so ' +
-          'the change can be undone. Costs one or two tado API calls.',
+          'the change can be undone. Costs two tado API calls.',
         inputSchema: {
           homeId: homeIdInput,
           roomId: roomIdInput,
@@ -212,7 +245,7 @@ export const heatingControlTools: ToolModule = {
         description:
           "End manual overrides and boost so heating follows the schedule again: one room's, or " +
           'every room in the home when roomId is left out. Ask the user before calling. Returns ' +
-          'the rooms as they were before. Costs one or two tado API calls.',
+          'the rooms as they were before. Costs two tado API calls.',
         inputSchema: {
           homeId: homeIdInput,
           roomId: roomIdInput.optional().describe('Only this room. Leave out for every room.'),
@@ -265,8 +298,8 @@ export const heatingControlTools: ToolModule = {
         description:
           "Turn a room's open window mode on (heating pauses) or off (heating resumes). tado " +
           'only allows turning it on after it has detected an open window in that room. This ' +
-          'is not the open window detection setting. Ask the user before calling. Costs one or ' +
-          'two tado API calls.',
+          'is not the open window detection setting. Ask the user before calling. Costs two ' +
+          'tado API calls.',
         inputSchema: {
           homeId: homeIdInput,
           roomId: roomIdInput,
@@ -322,8 +355,9 @@ export const heatingControlTools: ToolModule = {
         title: 'Boost heating',
         description:
           'Boost every room in the home to full heat for 30 minutes; tado X has no single-room ' +
-          'boost. Ask the user before calling. resume_schedule without roomId ends it early. ' +
-          'Costs one or two tado API calls.',
+          'boost. Ask the user before calling. resume_schedule without roomId ends it early, but ' +
+          'also drops manual overrides: undo says how to put those back. ' +
+          'Costs two tado API calls.',
         inputSchema: { homeId: homeIdInput },
         annotations: WRITE,
       },
@@ -348,7 +382,7 @@ export const heatingControlTools: ToolModule = {
                 minutes: 30,
                 previous: previous.rooms,
                 previousAsOf: previous.asOf,
-                undo: 'resume_schedule without roomId ends the boost.',
+                undo: homeUndo(previous.rooms, 'resume_schedule without roomId ends the boost.'),
               },
               { tadoCalls: previous.tadoCalls + 1 },
             );
@@ -364,7 +398,8 @@ export const heatingControlTools: ToolModule = {
         description:
           'Turn the heating off in every room of the home until resumed (it does not end by ' +
           'itself). Ask the user before calling. resume_schedule without roomId turns it back ' +
-          'on. Returns the rooms as they were before. Costs one or two tado API calls.',
+          'on, but also drops manual overrides: undo says how to put those back. Returns the ' +
+          'rooms as they were before. Costs two tado API calls.',
         inputSchema: { homeId: homeIdInput },
         annotations: WRITE_DESTRUCTIVE,
       },
@@ -388,7 +423,10 @@ export const heatingControlTools: ToolModule = {
                 allOff: true,
                 previous: previous.rooms,
                 previousAsOf: previous.asOf,
-                undo: 'resume_schedule without roomId turns heating back on.',
+                undo: homeUndo(
+                  previous.rooms,
+                  'resume_schedule without roomId turns heating back on.',
+                ),
               },
               { tadoCalls: previous.tadoCalls + 1 },
             );

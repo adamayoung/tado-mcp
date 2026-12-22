@@ -30,15 +30,27 @@ describe('set_presence', () => {
     expect(tado.state.writes).toEqual([
       { method: 'PUT', host: 'my', path: LOCK, body: { homePresence: 'AWAY' } },
     ]);
-    // Previous state came from the cache: one write, no extra read.
-    expect(tado.state.apiCalls).toBe(2);
+    // Previous state is read fresh, then one write.
+    expect(tado.state.apiCalls).toBe(3);
 
     await call('get_presence', { includePhones: false });
-    expect(tado.state.apiCalls).toBe(3);
+    expect(tado.state.apiCalls).toBe(4);
 
     const audit = audits(lines).find((line) => line.tool === 'set_presence');
     expect(JSON.stringify(audit)).not.toMatch(/HOME|AWAY/);
     expectNoSecrets(lines, ['AWAY', '"HOME"']);
+  });
+
+  it('undoes to presence changed in the tado app since the last read', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(STATE, stateBody);
+    await call('get_presence', { includePhones: false });
+    tado.state.fixtures.set(STATE, { presence: 'AWAY', presenceLocked: true });
+    const result = await call('set_presence', { mode: 'home' });
+    expect(result.structuredContent).toMatchObject({
+      previous: { presence: 'AWAY', mode: 'manual' },
+      undo: 'set_presence with mode away',
+    });
   });
 
   it('locks to home, reading the previous state when not cached', async () => {
@@ -58,7 +70,10 @@ describe('set_presence', () => {
     const { call, tado } = await connect();
     tado.state.fixtures.set(STATE, { presence: 'HOME' });
     const result = await call('set_presence', { mode: 'away' });
-    expect(result.structuredContent).toMatchObject({ undo: 'set_presence with mode home' });
+    expect(result.structuredContent).toMatchObject({
+      previous: { presence: 'HOME', mode: 'manual' },
+      undo: 'set_presence with mode home',
+    });
   });
 
   it('forgets cached room state too, since presence changes room targets', async () => {
@@ -128,6 +143,31 @@ describe('set_hot_water', () => {
     await call('get_hot_water_state');
     expect(tado.state.apiCalls).toBe(3);
     expectNoSecrets(lines, ['SCHEDULE_ON', '"55"']);
+  });
+
+  it('puts a manual setpoint back after a boost, reading it fresh', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(DHW, dhwBody);
+    await call('get_hot_water_state');
+    tado.state.fixtures.set(DHW, { ...dhwBody, state: 'MANUAL_ON', setpoint: 46.3 });
+    const result = await call('set_hot_water', { action: 'boost' });
+    expect(result.structuredContent).toMatchObject({
+      previous: { mode: 'manual', setpointCelsius: 46.3 },
+      undo: expect.stringMatching(
+        /action stop_boost, then again with action setpoint and setpointCelsius 46\.3/,
+      ) as string,
+    });
+  });
+
+  it.each(['MANUAL_OFF', 'OFF'])('never offers to heat water that was %s', async (state) => {
+    for (const action of ['boost', 'resume_schedule']) {
+      const { call, tado } = await connect();
+      tado.state.fixtures.set(DHW, { ...dhwBody, state });
+      const result = await call('set_hot_water', { action });
+      const { undo } = result.structuredContent as { undo: string };
+      expect(undo).toMatch(/turn it off again in the tado app/);
+      expect(undo).not.toMatch(/setpoint/);
+    }
   });
 
   it('stops a boost and resumes the schedule', async () => {

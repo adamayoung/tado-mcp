@@ -52,6 +52,13 @@ export function cached<T>(
   });
 }
 
+/**
+ * `maxAgeMs` for state a write is about to change: always ask tado. The tado app, geofencing or a
+ * valve can change it at any moment, and an undo built from an older copy would put back the wrong
+ * thing. When the quota is used up the old entry is still served, but then the write is refused.
+ */
+export const ASK_TADO_NOW = 0;
+
 /** Freshness fields every result built from tado data carries. */
 export function freshness(result: Cached<unknown>): Record<string, unknown> {
   return {

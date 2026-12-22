@@ -225,9 +225,13 @@ export function roomState(room: Room) {
 }
 
 /** Every room's live state in one hops call, shared by all rooms. */
-export function loadRooms(context: ToolContext, homeId: number) {
-  return cached(context, 'roomState', `rooms:${homeId}`, async () =>
-    parse(RoomsResponse, await context.tado.get('hops', `homes/${id(homeId)}/rooms`)),
+export function loadRooms(context: ToolContext, homeId: number, maxAgeMs?: number) {
+  return cached(
+    context,
+    'roomState',
+    `rooms:${homeId}`,
+    async () => parse(RoomsResponse, await context.tado.get('hops', `homes/${id(homeId)}/rooms`)),
+    maxAgeMs,
   );
 }
 
