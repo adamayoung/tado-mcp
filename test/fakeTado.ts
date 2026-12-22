@@ -35,6 +35,10 @@ export function fakeTado(options: FakeTadoOptions = {}) {
     issued: 0,
     apiCalls: 0,
     remaining: 19_000,
+    /** Answer every data call with 429, as when the account's daily quota is used up. */
+    quotaUsedUp: false,
+    /** Delay (ms) before answering `/me`, to test concurrency. */
+    meDelayMs: 0,
     /** Fail /token with 503 instead of answering. */
     loginDown: false,
     /** Delay (ms) before answering a refresh, to test concurrency. */
@@ -143,6 +147,9 @@ export function fakeTado(options: FakeTadoOptions = {}) {
         'ratelimit-policy': '"perday";q=20000;w=86400',
         ratelimit: `"perday";r=${state.remaining}`,
       };
+      if (state.quotaUsedUp) {
+        return json(429, {}, { ...quotaHeaders, ratelimit: '"perday";r=0;t=3600' });
+      }
       if (!state.validAccessTokens.has(auth.replace(/^Bearer /, ''))) {
         return json(401, { errors: [{ code: 'unauthorized' }] }, quotaHeaders);
       }
@@ -169,6 +176,9 @@ export function fakeTado(options: FakeTadoOptions = {}) {
         return json(404, { errors: [{ code: 'not.found' }] }, quotaHeaders);
       }
       if (url.pathname === '/api/v2/me') {
+        if (state.meDelayMs > 0) {
+          await new Promise((resolve) => setTimeout(resolve, state.meDelayMs));
+        }
         return json(
           200,
           {

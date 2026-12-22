@@ -26,7 +26,7 @@ import { type Home, TadoSession } from '../tado/session.js';
 import type { Logger } from '../util/logger.js';
 import { sendPassphrasePage } from './loginPage.js';
 import { UsedTokens } from './replay.js';
-import { fingerprint, randomId, type TokenSealer } from './sealer.js';
+import { fingerprint, type TokenSealer } from './sealer.js';
 
 const CODE_TTL_SECONDS = 60;
 const REQUEST_TTL_SECONDS = 15 * 60;
@@ -94,10 +94,20 @@ const RefreshPayload = z.object({
 export type AuthorizationRequest = z.infer<typeof RequestPayload>;
 export type DeviceSignIn = z.infer<typeof DevicePayload>;
 
+/**
+ * How long an approved sign-in is kept, so a browser that lost the answer can ask again. Each time
+ * it gets a fresh code with the same id, so only one of them can be redeemed.
+ */
+export const SIGN_IN_REPLAY_MS = 5 * 60 * 1000;
+
 /** The result of a completed tado sign-in, ready to become an authorization code. */
 export interface SignedIn {
+  /** Random id shared by every code issued for this sign-in: one exchange uses them all up. */
+  id: string;
   email: string;
   tokens: TadoTokens;
+  /** When tado issued the tokens (ms since epoch). */
+  issuedAt: number;
   homes: readonly Home[];
 }
 
@@ -245,17 +255,20 @@ export class TadoOAuthProvider implements OAuthServerProvider {
     return parsed.success ? parsed.data : undefined;
   }
 
-  /** After a successful sign-in: the redirect URL carrying a fresh authorization code. */
+  /**
+   * After a successful sign-in: the redirect URL carrying a fresh authorization code. May be called
+   * again for the same sign-in, for up to SIGN_IN_REPLAY_MS.
+   */
   issueCode(request: AuthorizationRequest, signedIn: SignedIn, issuer: string): string {
     const code = this.#sealer.seal('code', {
       cid: request.cid,
       r: request.r,
       cc: request.cc,
-      jti: randomId(),
+      jti: signedIn.id,
       exp: this.#seconds() + CODE_TTL_SECONDS,
       sub: signedIn.email,
       at: signedIn.tokens.accessToken,
-      atx: this.#seconds() + signedIn.tokens.expiresInSeconds,
+      atx: Math.floor(signedIn.issuedAt / 1000) + signedIn.tokens.expiresInSeconds,
       rt: signedIn.tokens.refreshToken,
       h: sealHomes(signedIn.homes),
     } satisfies z.infer<typeof CodePayload>);
@@ -285,7 +298,9 @@ export class TadoOAuthProvider implements OAuthServerProvider {
       throw new InvalidGrantError('redirect_uri does not match the authorization request');
     }
     this.#checkResource(resource);
-    if (!this.#used.consume(code.jti, code.exp * 1000)) {
+    // Remember the id for longer than this code lasts: a later code for the same sign-in shares it.
+    const usedUntil = this.#now() + SIGN_IN_REPLAY_MS + CODE_TTL_SECONDS * 1000;
+    if (!this.#used.consume(code.jti, usedUntil)) {
       throw new InvalidGrantError('Authorization code has already been used');
     }
     return Promise.resolve(

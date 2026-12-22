@@ -23,6 +23,9 @@ export interface ApprovePageOptions extends PageContext {
   error?: string;
 }
 
+// Form and fetch URLs below start with "/": the same pages are served from /authorize, /login and
+// /login/complete, where a relative URL would resolve differently.
+
 /** Step 1: the sign-in passphrase, asked before tado is involved at all. */
 export function sendPassphrasePage(
   res: Response,
@@ -88,7 +91,7 @@ export function renderPassphrasePage(options: PassphrasePageOptions): string {
 <p>Give access to your tado heating. First, enter this server's sign-in passphrase.</p>
 ${destination(options)}
 ${errorLine(options.error)}
-<form method="post" action="login" autocomplete="off">
+<form method="post" action="/login" autocomplete="off">
   <input type="hidden" name="request" value="${escapeHtml(options.request)}">
   <label for="passphrase">Sign-in passphrase</label>
   <input id="passphrase" name="passphrase" type="password" autocomplete="current-password"
@@ -118,7 +121,7 @@ another device: go to <strong>${shortLink}</strong> and enter the code above, or
 ${destination(options)}
 ${errorLine(options.error)}
 <p id="status" class="small" role="status">Waiting for you to approve in tado…</p>
-<form id="complete" method="post" action="login/complete">
+<form id="complete" method="post" action="/login/complete">
   <input type="hidden" name="device" value="${device}">
   <button type="submit" class="secondary">I've approved it</button>
 </form>
@@ -137,7 +140,7 @@ ${errorLine(options.error)}
     if (busy || finished) return;
     busy = true;
     try {
-      const res = await fetch('login/poll', {
+      const res = await fetch('/login/poll', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ device }),

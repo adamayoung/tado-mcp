@@ -35,10 +35,13 @@ between requests is in memory (see below), which is why the app runs as a single
 | Tool call limiter         | `src/auth/callLimiter.ts`            | account hash                |
 | tado quota                | `QuotaTracker`                       | account hash                |
 | tado data                 | `TadoCache`                          | account hash, kind, ids     |
-| Device-poll throttle      | sign-in router                       | device sign-in              |
+| Device-poll throttle      | sign-in router                       | hash of the device code     |
+| Sign-in results (5 min)   | `checks` in the sign-in router       | hash of the device code     |
 
-None of it holds tokens, emails or passwords. The account hash (`accountKey`) is a hash of the
-tado email. Losing it all on a restart costs some tado calls and nothing else.
+Only recent refreshes and sign-in results hold tokens (and the latter the email), for up to 5
+minutes, so that a lost answer can be given again. Nothing else holds tokens, emails or passwords.
+The account hash (`accountKey`) is a hash of the tado email. Losing it all on a restart costs some
+tado calls, and a sign-in or refresh whose answer was lost just before it.
 
 ## Sign-in
 
@@ -57,7 +60,9 @@ flow behind it:
    polls straight away when it becomes visible again.
 4. On approval we read `/me` and each home (`generation: LINE_X` only), check `ALLOWED_USERS`, and
    redirect to the client with a sealed authorization code. "Not allowed" and "declined in tado"
-   show the same message, so the page doesn't reveal who is allowed.
+   show the same message, so the page doesn't reveal who is allowed. tado answers an approved
+   device code only once, so the result is kept for 5 minutes: if the connection drops, the next
+   check gets a fresh code for the same sign-in. Those codes share one id, so only one works.
 5. The client exchanges the code (single use, via `UsedTokens`) for our access and refresh tokens.
 
 ### Why a passphrase

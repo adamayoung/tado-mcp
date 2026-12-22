@@ -13,12 +13,17 @@ import type { OAuthConfig } from '../config.js';
 import { MeResponse, TadoApi } from '../tado/api.js';
 import type { TadoAuthClient, TadoTokens } from '../tado/auth.js';
 import { isTadoError } from '../tado/errors.js';
-import type { QuotaTracker } from '../tado/quota.js';
+import { QuotaTracker } from '../tado/quota.js';
 import { accountKey, type Home } from '../tado/session.js';
 import type { Logger } from '../util/logger.js';
 import { sendApprovePage, sendMessagePage, sendPassphrasePage } from './loginPage.js';
-import { type DeviceSignIn, type SignedIn, TadoOAuthProvider } from './provider.js';
-import { TokenSealer } from './sealer.js';
+import {
+  type DeviceSignIn,
+  SIGN_IN_REPLAY_MS,
+  type SignedIn,
+  TadoOAuthProvider,
+} from './provider.js';
+import { randomId, TokenSealer } from './sealer.js';
 
 const RESOURCE_NAME = 'tado smart heating';
 /** Homes checked at sign-in: one tado call each, so keep it bounded. */
@@ -37,7 +42,7 @@ export interface OAuthServerOptions {
   tadoAuth: TadoAuthClient;
   /** `fetch` for the tado calls made at sign-in (`/me`, home details). */
   fetch: typeof fetch;
-  /** Shared quota tracker, so sign-in calls count too. */
+  /** Shared quota tracker, so home lookups at sign-in count too. */
   quota: QuotaTracker;
   isAllowed: (email: string) => boolean;
   limiter: FailedAuthLimiter;
@@ -106,6 +111,7 @@ export function createOAuthServer(options: OAuthServerOptions): OAuthServer {
     issuer: issuer.href,
     now: options.now ?? Date.now,
     lastPoll: new Map(),
+    checks: new Map(),
   };
   const form = express.urlencoded({ extended: false, limit: '16kb' });
   router.post('/login', form, passphraseHandler(loginDeps));
@@ -202,12 +208,20 @@ interface LoginDeps {
   now: () => number;
   /** When each device code was last checked with tado (by hash), to honour tado's interval. */
   lastPoll: Map<string, number>;
+  /**
+   * Checks in flight or finished, by the same hash. tado gives the tokens for a device code only
+   * once, so if the browser loses our answer (a dropped connection, a phone app put in the
+   * background) or two checks race, the next one gets the same result. Holds the tado tokens for
+   * at most a few minutes, in memory.
+   */
+  checks: Map<string, { until: number; result: Promise<CheckResult> }>;
 }
 
-type Outcome =
-  | { kind: 'pending'; interval: number }
-  | { kind: 'done'; redirect: string }
-  | { kind: 'failed'; status: number; title: string; message: string };
+type Pending = { kind: 'pending'; interval: number };
+type Failed = { kind: 'failed'; status: number; title: string; message: string };
+type CheckResult = Pending | Failed | { kind: 'approved'; signedIn: SignedIn };
+
+type Outcome = Pending | Failed | { kind: 'done'; redirect: string };
 
 const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
 
@@ -220,7 +234,7 @@ const expired = (res: Response) =>
   );
 
 /** The same answer for a declined, refused or not-allowed account, so none is revealed. */
-const REFUSED: Outcome = {
+const REFUSED: Failed = {
   kind: 'failed',
   status: 403,
   title: 'Sign-in failed',
@@ -337,8 +351,34 @@ function completeHandler(deps: LoginDeps): RequestHandler {
   };
 }
 
-/** Ask tado (at most once per interval) whether the device code was approved, and finish. */
+/** Whether the sign-in is approved yet; if so, the redirect that takes it back to the client. */
 async function checkDevice(deps: LoginDeps, device: DeviceSignIn, ip: string): Promise<Outcome> {
+  const { provider, checks, issuer } = deps;
+  const key = createHash('sha256').update(device.dc).digest('base64url');
+  const now = deps.now();
+  for (const [entry, { until }] of checks) if (until <= now) checks.delete(entry);
+
+  let result = checks.get(key)?.result;
+  if (result === undefined) {
+    result = askTado(deps, device, key, ip);
+    checks.set(key, { until: now + SIGN_IN_REPLAY_MS, result });
+    // Still waiting (or it threw): the next check asks tado again.
+    const forget = () => checks.delete(key);
+    result.then((settled) => settled.kind === 'pending' && forget(), forget);
+  }
+  const settled = await result;
+  if (settled.kind !== 'approved') return settled;
+  // A fresh code each time: the one that got lost may have expired since.
+  return { kind: 'done', redirect: provider.issueCode(device, settled.signedIn, issuer) };
+}
+
+/** Ask tado (at most once per interval) whether the device code was approved, and finish. */
+async function askTado(
+  deps: LoginDeps,
+  device: DeviceSignIn,
+  key: string,
+  ip: string,
+): Promise<CheckResult> {
   const { tadoAuth, logger, lastPoll } = deps;
   const now = deps.now();
   if (device.exp * 1000 <= now) {
@@ -350,7 +390,6 @@ async function checkDevice(deps: LoginDeps, device: DeviceSignIn, ip: string): P
     };
   }
 
-  const key = createHash('sha256').update(device.dc).digest('base64url');
   const last = lastPoll.get(key);
   if (last !== undefined && now - last < device.iv * 1000) {
     return { kind: 'pending', interval: device.iv };
@@ -388,15 +427,16 @@ async function checkDevice(deps: LoginDeps, device: DeviceSignIn, ip: string): P
   }
 }
 
-/** tado approved: check the account is allowed, record its tado X homes, issue our code. */
+/** tado approved: check the account is allowed and record its tado X homes. */
 async function finishSignIn(
   deps: LoginDeps,
   device: DeviceSignIn,
   tokens: TadoTokens,
   ip: string,
-): Promise<Outcome> {
-  const { provider, isAllowed, limiter, logger, issuer } = deps;
-  const unreachable: Outcome = {
+): Promise<CheckResult> {
+  const { isAllowed, limiter, logger } = deps;
+  const issuedAt = deps.now();
+  const unreachable: Failed = {
     kind: 'failed',
     status: 502,
     title: "Couldn't reach tado",
@@ -406,7 +446,10 @@ async function finishSignIn(
   let email: string;
   let homes: Home[];
   try {
-    const signInApi = api(deps, tokens.accessToken, 'sign-in');
+    // Whose quota this call spends isn't known until it answers, so it gets a tracker of its own: in
+    // the shared one, an account that had run out would block every other account's sign-in.
+    const ownQuota = new QuotaTracker({ now: deps.now });
+    const signInApi = api(deps, tokens.accessToken, 'sign-in', ownQuota);
     const me = MeResponse.parse(await signInApi.get('my', 'me'));
     email = me.email.trim().toLowerCase();
     if (!isAllowed(email)) {
@@ -414,7 +457,7 @@ async function finishSignIn(
       auditAuth(logger, 'login_not_allowed', { ip });
       return REFUSED;
     }
-    const accountApi = api(deps, tokens.accessToken, accountKey(email));
+    const accountApi = api(deps, tokens.accessToken, accountKey(email), deps.quota);
     homes = [];
     for (const home of me.homes.slice(0, MAX_HOMES)) {
       const details = await accountApi.getHome(home.id);
@@ -441,16 +484,15 @@ async function finishSignIn(
   }
 
   auditAuth(logger, 'login', { ip, client: device.cid });
-  const signedIn: SignedIn = { email, tokens, homes };
-  return { kind: 'done', redirect: provider.issueCode(device, signedIn, issuer) };
+  return { kind: 'approved', signedIn: { id: randomId(), email, tokens, issuedAt, homes } };
 }
 
-function api(deps: LoginDeps, accessToken: string, account: string): TadoApi {
+function api(deps: LoginDeps, accessToken: string, account: string, quota: QuotaTracker): TadoApi {
   return new TadoApi({
     fetch: deps.fetch,
     accessToken,
     account,
-    quota: deps.quota,
+    quota,
     logger: deps.logger,
   });
 }
