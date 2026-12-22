@@ -171,9 +171,11 @@ export const scheduleControlTools: ToolModule = {
               );
             }
 
+            let refusedForQuota = false;
             try {
               await context.tado.send('POST', 'hops', path, body(day, blocks));
             } catch (error) {
+              refusedForQuota = isTadoError(error, 'rate_limited');
               if (isTadoError(error, 'rejected') && error.status === 422) {
                 throw new TadoError(
                   'invalid',
@@ -183,12 +185,15 @@ export const scheduleControlTools: ToolModule = {
               }
               throw error;
             } finally {
-              // Forget even after a failure: the write may have landed.
-              forget(
-                context,
-                ['schedule', scheduleKey(home.id, roomId)],
-                ['roomState', `rooms:${home.id}`],
-              );
+              // Forget even after a failure: the write may have landed. A quota refusal sent
+              // nothing, and keeping the entries lets reads serve them stale.
+              if (!refusedForQuota) {
+                forget(
+                  context,
+                  ['schedule', scheduleKey(home.id, roomId)],
+                  ['roomState', `rooms:${home.id}`],
+                );
+              }
             }
 
             const { asOf, ...stale } = freshness(current);

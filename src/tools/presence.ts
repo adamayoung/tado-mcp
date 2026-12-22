@@ -32,14 +32,35 @@ const MobileDevicesResponse = z
 export type HomeState = z.infer<typeof HomeStateResponse>;
 
 /**
- * The home's presence through the cache (`state:{homeId}`, kind presence). Shared with
- * set_presence, which reports it as the previous state.
+ * How presence is decided. Only a home tado says is unlocked is on geofencing: without a
+ * subscription `presenceLocked` is missing, and tado never switches presence by itself.
  */
-export function loadHomeState(context: ToolContext, home: Home): Promise<Cached<HomeState>> {
-  return cached(context, 'presence', `state:${home.id}`, async () =>
-    parse(HomeStateResponse, await context.tado.get('my', `homes/${id(home.id)}/state`)),
+export function presenceMode(state: HomeState): 'auto' | 'manual' {
+  return state.presenceLocked === false ? 'auto' : 'manual';
+}
+
+/**
+ * The home's presence through the cache (`state:{homeId}`, kind presence). Shared with
+ * set_presence, which reports it as the previous state and can ask for it fresh with `maxAgeMs`.
+ */
+export function loadHomeState(
+  context: ToolContext,
+  home: Home,
+  maxAgeMs?: number,
+): Promise<Cached<HomeState>> {
+  return cached(
+    context,
+    'presence',
+    `state:${home.id}`,
+    async () =>
+      parse(HomeStateResponse, await context.tado.get('my', `homes/${id(home.id)}/state`)),
+    maxAgeMs,
   );
 }
+
+const NO_GEOFENCING =
+  'tado does not offer automatic presence for this home (it needs a tado subscription), so ' +
+  'presence only changes when someone sets it.';
 
 /** Whether anyone is home: the home's presence plus the phones tado tracks by geofencing. */
 export const presenceTools: ToolModule = {
@@ -51,7 +72,8 @@ export const presenceTools: ToolModule = {
         title: 'Get home presence',
         description:
           'Whether tado thinks the home is occupied (HOME or AWAY), and whether that is decided ' +
-          'automatically by geofencing or set by hand. With includePhones (the default), also ' +
+          'automatically by geofencing or set by hand (always by hand without a tado ' +
+          'subscription). With includePhones (the default), also ' +
           "each phone on the home's tado account: its name as set in tado, whether location " +
           'tracking is on, and whether it is at home. No locations. Costs at most two tado API ' +
           'calls (one without phones); answers are cached.',
@@ -72,7 +94,8 @@ export const presenceTools: ToolModule = {
           const answer: Record<string, unknown> = {
             homeId: home.id,
             presence: state.value.presence,
-            mode: state.value.presenceLocked === true ? 'manual' : 'auto',
+            mode: presenceMode(state.value),
+            ...(state.value.presenceLocked == null ? { modeNote: NO_GEOFENCING } : {}),
             ...freshness(state),
           };
 

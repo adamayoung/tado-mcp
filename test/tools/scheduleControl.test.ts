@@ -282,6 +282,30 @@ describe('set_schedule', () => {
     expect(JSON.stringify(result.content)).toMatch(/quota/);
   });
 
+  it('keeps cached data when the quota refuses the write, so reads still answer', async () => {
+    const { call, tado, clock } = await connect();
+    tado.state.fixtures.set(SCHEDULE, scheduleBody);
+    tado.state.fixtures.set(ROOMS, []);
+    await call('get_schedule', { roomId: 1 });
+    await call('get_room_state');
+    tado.state.fixtures.set(WRITE, rateLimited);
+    // The first write gets tado's 429; the second is refused here, before any call.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const result = await call('set_schedule', { roomId: 1, day: 'MONDAY', blocks: BLOCKS });
+      expect(result.isError).toBe(true);
+      expect(tado.state.apiCalls).toBe(3);
+    }
+
+    const schedule = await call('get_schedule', { roomId: 1 });
+    expect(schedule.isError).toBeFalsy();
+    // Past its lifetime, room state is still served, marked stale.
+    clock.now += 16 * 60_000;
+    const rooms = await call('get_room_state');
+    expect(rooms.isError).toBeFalsy();
+    expect(rooms.structuredContent).toMatchObject({ stale: true });
+    expect(tado.state.apiCalls).toBe(3);
+  });
+
   it('is annotated as a destructive write', async () => {
     const { client } = await connect();
     const { tools } = await client.listTools();
