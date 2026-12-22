@@ -132,7 +132,8 @@ the main design constraint:
   `invalidate()` also drops loads in flight, so a read that started before a write can't put the
   old answer back in the cache after it.
 - Tools prefer bulk endpoints (`hops rooms` covers every room) and never fan out over rooms.
-- Writes read the "before" state from the cache (free when fresh), send one call, and `forget()`
+- Writes read the "before" state first (room, presence and hot water writes always ask tado; the
+  rest accept a cache entry up to 5 minutes old), send one call, and `forget()`
   the entries they changed rather than refetching.
 - `get_api_usage` reports what `QuotaTracker` last saw, at no cost.
 

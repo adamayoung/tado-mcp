@@ -99,19 +99,29 @@ export const hotWaterTools: ToolModule = {
  * doesn't control hot water there. Shared with the write tools, which report it as the previous
  * state.
  */
-export function loadHotWater(context: ToolContext, home: Home): Promise<Cached<Loaded>> {
-  return cached<Loaded>(context, 'hotWater', `dhw:${home.id}`, async () => {
-    try {
-      return parse(
-        HotWaterStateResponse,
-        await context.tado.get('hops', `homes/${id(home.id)}/programmer/domesticHotWater/state`),
-      );
-    } catch (error) {
-      // Remember "no hot water" so asking again costs nothing.
-      if (isTadoError(error, 'not_found')) return null;
-      throw error;
-    }
-  });
+export function loadHotWater(
+  context: ToolContext,
+  home: Home,
+  maxAgeMs?: number,
+): Promise<Cached<Loaded>> {
+  return cached<Loaded>(
+    context,
+    'hotWater',
+    `dhw:${home.id}`,
+    async () => {
+      try {
+        return parse(
+          HotWaterStateResponse,
+          await context.tado.get('hops', `homes/${id(home.id)}/programmer/domesticHotWater/state`),
+        );
+      } catch (error) {
+        // Remember "no hot water" so asking again costs nothing.
+        if (isTadoError(error, 'not_found')) return null;
+        throw error;
+      }
+    },
+    maxAgeMs,
+  );
 }
 
 /** What a hot water state means, as the tools report it. */

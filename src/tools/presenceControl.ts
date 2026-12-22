@@ -5,7 +5,7 @@ import { isTadoError, TadoError } from '../tado/errors.js';
 import { loadHotWater, summarise } from './hotWater.js';
 import { loadHomeState } from './presence.js';
 import { errorResult, jsonResult, runTool, WRITE } from './result.js';
-import { forget, freshness, homeIdInput, resolveHome } from './shared.js';
+import { ASK_TADO_NOW, forget, freshness, homeIdInput, resolveHome } from './shared.js';
 import type { ToolModule } from './types.js';
 
 /** Used when tado hasn't told us the hot water's own range. */
@@ -54,7 +54,7 @@ export const presenceControlTools: ToolModule = {
           'away temperatures), or back to auto, where geofencing on the phones decides. A ' +
           'manual setting stays until it is set again or set back to auto. Auto needs a tado ' +
           'subscription (Auto-Assist). Returns the previous presence and mode so the change can ' +
-          'be undone. Costs one or two tado API calls.',
+          'be undone. Costs two tado API calls.',
         inputSchema: {
           homeId: homeIdInput,
           mode: z
@@ -69,7 +69,7 @@ export const presenceControlTools: ToolModule = {
           'set_presence',
           async () => {
             const home = resolveHome(context, homeId);
-            const previous = await loadHomeState(context, home);
+            const previous = await loadHomeState(context, home, ASK_TADO_NOW);
             let tadoCalls = previous.fromCache ? 0 : 1;
             const path = `homes/${id(home.id)}/presenceLock`;
             try {
@@ -96,7 +96,7 @@ export const presenceControlTools: ToolModule = {
             const locked = previous.value.presenceLocked;
             const was = {
               presence: previous.value.presence,
-              mode: locked === true ? 'manual' : 'auto',
+              mode: locked === false ? 'auto' : 'manual',
             };
             return jsonResult(
               {
@@ -131,7 +131,7 @@ export const presenceControlTools: ToolModule = {
           'schedule; stop_boost ends a boost early and returns to the schedule. setpoint sets ' +
           'the target temperature by hand (setpointCelsius, within the range get_hot_water_state reports, else 30-65 °C) ' +
           'until the schedule is resumed. resume_schedule goes back to the schedule. Returns ' +
-          'the previous state so the change can be undone. Costs one or two tado API calls.',
+          'the previous state so the change can be undone. Costs two tado API calls.',
         inputSchema: {
           homeId: homeIdInput,
           action: z
@@ -158,7 +158,7 @@ export const presenceControlTools: ToolModule = {
             if (action !== 'setpoint' && setpointCelsius !== undefined) {
               throw new TadoError('invalid', 'setpointCelsius only goes with action setpoint.');
             }
-            const previous = await loadHotWater(context, home);
+            const previous = await loadHotWater(context, home, ASK_TADO_NOW);
             let tadoCalls = previous.fromCache ? 0 : 1;
             const before = previous.value;
             if (before === null) {
@@ -240,11 +240,29 @@ const NOTES: Record<HotWaterAction, string> = {
 };
 
 /** How to put back what was there before, in terms of this tool. */
-function undoHint(action: HotWaterAction, was: Record<string, unknown>): string {
-  if (action === 'boost') return 'set_hot_water with action stop_boost';
-  if (was.mode === 'manual' && typeof was.setpointCelsius === 'number') {
-    return `set_hot_water with action setpoint and setpointCelsius ${was.setpointCelsius}`;
+function undoHint(action: HotWaterAction, was: ReturnType<typeof summarise>): string {
+  // The boost has to end first when that is what we started.
+  const first = action === 'boost' ? 'set_hot_water with action stop_boost' : undefined;
+  if (was.mode === 'off' || (was.mode === 'manual' && was.on === false)) {
+    return (
+      'The hot water was turned off by hand, which this tool cannot do: turn it off again in the ' +
+      `tado app. ${first ?? 'set_hot_water with action resume_schedule'} returns it to its ` +
+      'schedule, which may heat the water.'
+    );
   }
+  if (was.mode === 'manual') {
+    if (typeof was.setpointCelsius !== 'number') {
+      return (
+        'The hot water was set by hand to a temperature tado did not report: set it again in the ' +
+        `tado app. ${first ?? 'set_hot_water with action resume_schedule'} returns it to its schedule.`
+      );
+    }
+    const setpoint = `action setpoint and setpointCelsius ${was.setpointCelsius}`;
+    return first === undefined
+      ? `set_hot_water with ${setpoint}`
+      : `${first}, then again with ${setpoint} (the hot water was set by hand)`;
+  }
+  if (first !== undefined) return first;
   if (was.mode === 'boost') return 'set_hot_water with action boost';
   return 'set_hot_water with action resume_schedule';
 }

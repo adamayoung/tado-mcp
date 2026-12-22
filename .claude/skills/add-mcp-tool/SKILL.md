@@ -73,7 +73,8 @@ server.registerTool(
 
 - `annotations: WRITE` (easy to undo, ends by itself) or `WRITE_DESTRUCTIVE` (replaces something,
   or stays until resumed). Pass `{ write: true }` as `runTool`'s last argument.
-- Read the before state through the cache first (free when fresh; also proves the id exists).
+- Read the before state first (also proves the id exists). Pass `ASK_TADO_NOW` as `maxAgeMs` for
+  state people change often (rooms, presence, hot water), 5 minutes for settings changed rarely.
 - Send exactly one `context.tado.send(method, host, path, body)`. Never retry.
 - Default to ending at the next schedule change where tado allows a termination.
 - `forget(context, [kind, key])` the entries the write changes; don't refetch. On a failed write,
