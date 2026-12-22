@@ -258,6 +258,84 @@ describe('Sign-in', () => {
     expect(done.headers.location).toMatch(/^https:\/\/claude\.ai\/api\/mcp\/auth_callback\?code=/);
   });
 
+  it('uses URLs that work from every path the pages are served at', async () => {
+    const s = setup();
+    const { page, login } = await start(s);
+    const early = await request(s.app)
+      .post('/login/complete')
+      .type('form')
+      .send({ device: hidden(login.text, 'device') });
+    const urls = (path: string, html: string) =>
+      [...html.matchAll(/(?:action="|fetch\(')([^"']+)/g)].map(
+        (match) => new URL(match[1] ?? '', `${BASE}${path}`).pathname,
+      );
+    expect(urls('/authorize', page.text)).toEqual(['/login']);
+    expect(urls('/login', login.text)).toEqual(['/login/complete', '/login/poll']);
+    expect(urls('/login/complete', early.text)).toEqual(['/login/complete', '/login/poll']);
+  });
+
+  it('gives an approved sign-in again when the answer was lost, for one exchange only', async () => {
+    const s = setup();
+    // As if this answer never reached the browser.
+    const { client, verifier, login, poll } = await signIn(s);
+    const device = hidden(login.text, 'device');
+    const exchange = (redirect: string) =>
+      request(s.app)
+        .post('/token')
+        .type('form')
+        .send({
+          grant_type: 'authorization_code',
+          client_id: client,
+          code: new URL(redirect).searchParams.get('code'),
+          code_verifier: verifier,
+          redirect_uri: CLAUDE,
+        });
+
+    // Later than the lost code lasts, e.g. a phone app coming back from the background.
+    s.clock.now += 120_000;
+    const again = await request(s.app).post('/login/poll').type('form').send({ device });
+    expect(again.body.status).toBe('done');
+    expect(s.tado.state.devicePolls).toBe(1);
+    expect((await exchange(poll.body.redirect as string)).status).toBe(400);
+    const res = await exchange(again.body.redirect as string);
+    expect(res.status).toBe(200);
+    // Still counted from when tado issued its token.
+    expect(res.body.expires_in).toBe(599 - 60 - 120);
+
+    // Another code for the same sign-in is no use once one has been exchanged.
+    s.clock.now += 120_000;
+    const button = await request(s.app).post('/login/complete').type('form').send({ device });
+    expect(button.status).toBe(303);
+    expect((await exchange(button.headers.location as string)).status).toBe(400);
+
+    // And it's forgotten after 5 minutes.
+    s.clock.now += 61_000;
+    const late = await request(s.app).post('/login/poll').type('form').send({ device });
+    expect(late.body.status).toBe('failed');
+  });
+
+  it('gives racing checks the same approved sign-in', async () => {
+    const s = setup();
+    const device = hidden((await start(s)).login.text, 'device');
+    s.tado.state.device = 'approved';
+    s.tado.state.meDelayMs = 50;
+    const [poll, button] = await Promise.all([
+      request(s.app).post('/login/poll').type('form').send({ device }),
+      request(s.app).post('/login/complete').type('form').send({ device }),
+    ]);
+    expect(poll.body.status).toBe('done');
+    expect(button.status).toBe(303);
+    expect(s.tado.state.devicePolls).toBe(1);
+  });
+
+  it("doesn't let one account's used-up quota block another account's sign-in", async () => {
+    const s = setup();
+    s.tado.state.quotaUsedUp = true;
+    expect((await signIn(s)).poll.status).toBe(502);
+    s.tado.state.quotaUsedUp = false;
+    expect((await signIn(s)).poll.body.status).toBe('done');
+  });
+
   it('enforces ALLOWED_USERS with the same message as a declined sign-in', async () => {
     const refused = setup({ ALLOWED_USERS: 'someone@example.com' });
     const { poll } = await signIn(refused);

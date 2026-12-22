@@ -59,8 +59,9 @@ Node 22 and 24, and builds and starts the Docker image. `deploy.yml` (owned sepa
      presented token) gives a repeated or racing refresh the same answer. Never refresh tado
      anywhere else (not in tool calls): the client would be left holding a dead token.
    - Server memory is limited to: used code ids (`UsedTokens`), `#refreshes`, the failed-auth
-     limiter (per IP), the tool call limiter and `QuotaTracker` (per account hash), and the
-     device-poll throttle. The tado data cache (`TadoCache`) holds no tokens.
+     limiter (per IP), the tool call limiter and `QuotaTracker` (per account hash), the device-poll
+     throttle, and finished sign-ins (`checks`, 5 minutes, by hash of the device code) so a lost
+     answer can be given again. The tado data cache (`TadoCache`) holds no tokens.
    - The session reaches tools as `context.session` (`TadoSession`, redacted in JSON, inspect and
      string interpolation) and tado only through `context.tado`.
    - Never log headers, bodies, query strings, emails, tokens, device codes, temperatures or
