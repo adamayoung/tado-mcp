@@ -236,7 +236,8 @@ reading }` (a whole number) and answers the new reading with its `id`.
 - **Open window mode** can only be turned on after tado has detected an open window in the room;
   otherwise tado refuses (mapped to an `invalid` result).
 - **Presence auto needs a subscription.** `presenceLocked` is absent from `homes/{home}/state`
-  without Auto-Assist, and `DELETE presenceLock` may be refused.
+  without Auto-Assist, and `DELETE presenceLock` may be refused. tado then never switches presence
+  by itself, so `get_presence` reports `manual` (community-sourced: PyTado's `get_home_state`).
 - **Bulk where possible.** `hops rooms` returns every room's live state in one call;
   `runningTimes` covers up to 31 days and all rooms in one call. `dayReport` is one call per room
   per day, so it is the most expensive read.
