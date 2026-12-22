@@ -51,8 +51,10 @@ waits until `/healthz` reports the new revision.
 Rolling back means re-running Deploy on an older commit. Every commit's image stays on ghcr.io.
 
 Infrastructure changes (`infra/main.bicep`) are not deployed by CI. Re-run `infra/setup.sh`;
-it keeps the image CI last deployed. Don't run it while Deploy is running (both write the web app, and
-the later write can restore stale settings); the script waits for a running Deploy to finish.
+it keeps the image CI last deployed, and the settings marked "kept on re-runs" below unless you
+set them (an empty value clears one). If it can't read the live values, it stops before deploying.
+Don't run it while Deploy is running (both write the web app, and the later write can restore stale
+settings); the script waits for a running Deploy to finish.
 
 ## One-time setup
 
@@ -76,6 +78,10 @@ CUSTOM_DOMAIN=tado.example.com \
 | `AZURE_APP_NAME`        | Actions variable        | `tado-mcp-<hash>`                          |
 | `ALLOWED_USERS`         | web app setting (setup) | tado account emails; kept on re-runs       |
 | `OAUTH_REDIRECT_URIS`   | web app setting (setup) | extra OAuth redirect URIs; kept on re-runs |
+| `CUSTOM_DOMAIN`         | `ALLOWED_HOSTS` (setup) | public domain; kept on re-runs             |
+
+A first install stops unless `ALLOWED_USERS` is set. Setting it to an empty string lets any tado
+account that knows the passphrase sign in.
 
 The uptime alert is only created once the app exists (a re-run of `setup.sh`), so a fresh setup
 doesn't email about a container that hasn't been pushed yet.
@@ -114,8 +120,10 @@ then re-run `setup.sh` with the new `PLAN_ID` and rebind the custom domain.
 
 ## Secrets
 
-- Token key: `ROTATE=1 PLAN_ID=... ./infra/setup.sh` writes a new key and restarts the app. Every
-  OAuth client has to sign in again.
+- Token key: `ROTATE=1 PLAN_ID=... ./infra/setup.sh` writes a new key, refreshes the app's
+  Key Vault references and restarts it. Every OAuth client has to sign in again. The refresh matters:
+  App Service [caches references for up to 24 hours](https://learn.microsoft.com/en-us/azure/app-service/app-service-key-vault-references#understand-rotation),
+  so after changing a secret by hand, a restart alone may leave the old one in use.
 - Sign-in passphrase: the first run writes a random one. Read it with
   `az keyvault secret show --vault-name <vault> --name signin-passphrase --query value -o tsv`,
   or set your own with `SIGNIN_PASSPHRASE=... PLAN_ID=... ./infra/setup.sh`.

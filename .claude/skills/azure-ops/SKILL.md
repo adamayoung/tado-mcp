@@ -32,23 +32,24 @@ output.
 ## Re-run setup (after changing `infra/main.bicep`)
 
 ```sh
-PLAN_ID=$PLAN_ID CUSTOM_DOMAIN=mcp.example.com ./infra/setup.sh
+PLAN_ID=$PLAN_ID ./infra/setup.sh
 ```
 
-Safe to re-run: it keeps the deployed image, `ALLOWED_USERS` and `OAUTH_REDIRECT_URIS` unless
-they're set in the environment, and keeps the existing secrets. It waits for a running Deploy to
-finish. Without `CUSTOM_DOMAIN`, `PUBLIC_URL` switches back to the `azurewebsites.net` host, so
-always pass it once the domain is bound. Then check `/healthz` (`deploy-and-verify` skill).
+Safe to re-run: it keeps the deployed image, `ALLOWED_USERS`, `OAUTH_REDIRECT_URIS` and
+`CUSTOM_DOMAIN` unless they're set in the environment (an empty value clears one), and keeps the
+existing secrets. If it can't read what's live, it stops before deploying. It waits for a running
+Deploy to finish. Then check `/healthz` (`deploy-and-verify` skill).
 
 ## Sign-in passphrase
 
 ```sh
 # read it (to tell the person how to sign in; they read it themselves)
 az keyvault secret show --vault-name "$VAULT" --name signin-passphrase --query value -o tsv
-# set a new one (12+ characters); setup.sh writes it and restarts the app.
+# set a new one (12+ characters); setup.sh writes it, refreshes the app's
+# Key Vault references and restarts it.
 # read -s keeps it out of shell history and the screen.
 read -rs SIGNIN_PASSPHRASE && export SIGNIN_PASSPHRASE
-PLAN_ID=$PLAN_ID CUSTOM_DOMAIN=mcp.example.com ./infra/setup.sh
+PLAN_ID=$PLAN_ID ./infra/setup.sh
 unset SIGNIN_PASSPHRASE
 ```
 
@@ -57,10 +58,11 @@ Changing it only affects new sign-ins; existing tokens keep working.
 ## Token key
 
 ```sh
-ROTATE=1 PLAN_ID=$PLAN_ID CUSTOM_DOMAIN=mcp.example.com ./infra/setup.sh
+ROTATE=1 PLAN_ID=$PLAN_ID ./infra/setup.sh
 ```
 
-Writes a new `oauth-token-key` and restarts the app. Every client must sign in again. Do it if the
+Writes a new `oauth-token-key`, refreshes the app's Key Vault references (App Service caches them
+for up to 24 hours) and restarts the app. Every client must sign in again. Do it if the
 key may have leaked, not routinely.
 
 ## Who may sign in (`ALLOWED_USERS`)
@@ -68,7 +70,7 @@ key may have leaked, not routinely.
 Comma-separated tado account emails, an app setting only (never in the repo):
 
 ```sh
-ALLOWED_USERS='user@example.com,other@example.com' PLAN_ID=$PLAN_ID CUSTOM_DOMAIN=mcp.example.com ./infra/setup.sh
+ALLOWED_USERS='user@example.com,other@example.com' PLAN_ID=$PLAN_ID ./infra/setup.sh
 ```
 
 Removing an account ends its access at its next request (checked on every bearer use and refresh).
@@ -83,7 +85,7 @@ repo variable and the app setting in step:
 ```sh
 URIS='https://client-one.example/callback,https://client-two.example/oauth/callback'
 gh variable set OAUTH_REDIRECT_URIS --body "$URIS"
-OAUTH_REDIRECT_URIS="$URIS" PLAN_ID=$PLAN_ID CUSTOM_DOMAIN=mcp.example.com ./infra/setup.sh
+OAUTH_REDIRECT_URIS="$URIS" PLAN_ID=$PLAN_ID ./infra/setup.sh
 ```
 
 Give the full list each time: it replaces the old one.
@@ -119,4 +121,5 @@ presence by design; if you ever see one, treat it as a bug.
 az webapp restart -g "$RG" -n "$APP"
 ```
 
-Clears the in-memory cache, quota counts and refresh dedupe; clients stay signed in.
+Clears the in-memory cache, quota counts and refresh dedupe; clients stay signed in. It may not pick
+up a changed Key Vault secret: use `setup.sh` for that.

@@ -71,7 +71,7 @@ az rest --method put \
 cat <<EOT
 
 Done. Now re-run infra/setup.sh with CUSTOM_DOMAIN=$DOMAIN so PUBLIC_URL (the OAuth issuer)
-and the uptime test switch to the domain.
+and the uptime test switch to the domain. Later runs keep it.
 
 MCP endpoint: https://$DOMAIN/mcp
 EOT
