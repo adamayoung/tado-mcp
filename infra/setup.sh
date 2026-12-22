@@ -21,19 +21,24 @@
 #   5. creates the GitHub "production" environment (main branch only) and sets the repo
 #      secrets and variables the Deploy workflow reads
 #
-# Safe to re-run. A re-run keeps the image CI last deployed, and keeps ALLOWED_USERS and
-# OAUTH_REDIRECT_URIS when they aren't set in the environment. Once the custom domain is bound
-# (infra/custom-domain.sh), re-run it to switch PUBLIC_URL and the uptime test to the domain.
+# Safe to re-run. A re-run keeps the image CI last deployed, and keeps ALLOWED_USERS,
+# OAUTH_REDIRECT_URIS and CUSTOM_DOMAIN when they aren't set in the environment (set one to an
+# empty string to clear it). If the live values can't be read, it stops before deploying. Once
+# the custom domain is bound (infra/custom-domain.sh), re-run it to switch PUBLIC_URL and the
+# uptime test to the domain.
 set -euo pipefail
 
 : "${PLAN_ID:?set PLAN_ID to the resource ID of the existing Linux App Service plan}"
 RESOURCE_GROUP="${RESOURCE_GROUP:-rg-tado-mcp}"
 APP_REG_NAME="${APP_REG_NAME:-tado-mcp-github-deploy}"
 GH_ENVIRONMENT="${GH_ENVIRONMENT:-production}"
-CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
 REPO="${REPO:-$(git remote get-url origin | sed -E 's#\.git$##; s#^.*github\.com[:/]##')}"
 SECRET_NAME="oauth-token-key"
 PASSPHRASE_SECRET="signin-passphrase"
+if [[ -n "${SIGNIN_PASSPHRASE:-}" && ${#SIGNIN_PASSPHRASE} -lt 12 ]]; then
+  echo "SIGNIN_PASSPHRASE must be at least 12 characters" >&2
+  exit 1
+fi
 cd "$(dirname "$0")/.."
 
 retry() { # retry a command while new role assignments propagate
@@ -93,9 +98,10 @@ if [[ -z "$(az ad app federated-credential list --id "$CLIENT_ID" --query "[?sub
   }"
 fi
 
-# Keep what's live on a re-run.
-APP_NAME="$(az webapp list -g "$RESOURCE_GROUP" --query '[0].name' -o tsv 2>/dev/null || true)"
-params=("planId=$PLAN_ID" "deployerObjectId=$ME" "githubPrincipalId=$SP_ID" "customDomain=$CUSTOM_DOMAIN")
+# Keep what's live on a re-run. The resource group exists by now, so an error here is a real one:
+# let it stop the script rather than mistake a live app for a first install.
+APP_NAME="$(az webapp list -g "$RESOURCE_GROUP" --query '[0].name' -o tsv)"
+params=("planId=$PLAN_ID" "deployerObjectId=$ME" "githubPrincipalId=$SP_ID")
 BOUND=false
 if [[ -n "$APP_NAME" ]]; then
   params+=("appName=$APP_NAME")
@@ -104,14 +110,20 @@ if [[ -n "$APP_NAME" ]]; then
   setting() { az webapp config appsettings list -g "$RESOURCE_GROUP" -n "$APP_NAME" --query "[?name=='$1'].value | [0]" -o tsv; }
   ALLOWED_USERS="${ALLOWED_USERS-$(setting ALLOWED_USERS)}"
   OAUTH_REDIRECT_URIS="${OAUTH_REDIRECT_URIS-$(setting OAUTH_REDIRECT_URIS)}"
-  if [[ -n "$CUSTOM_DOMAIN" && -n "$(az webapp config hostname list -g "$RESOURCE_GROUP" --webapp-name "$APP_NAME" \
-       --query "[?name=='$CUSTOM_DOMAIN' && sslState=='SniEnabled'].name" -o tsv)" ]]; then
-    BOUND=true
+  # main.bicep sets ALLOWED_HOSTS to "<default host>,<custom domain>".
+  CUSTOM_DOMAIN="${CUSTOM_DOMAIN-$(setting ALLOWED_HOSTS | cut -s -d, -f2)}"
+  if [[ -n "$CUSTOM_DOMAIN" ]]; then
+    # Assigned on its own line: a failure inside [[ ]] would read as "not bound".
+    BOUND_NAME="$(az webapp config hostname list -g "$RESOURCE_GROUP" --webapp-name "$APP_NAME" \
+      --query "[?name=='$CUSTOM_DOMAIN' && sslState=='SniEnabled'].name" -o tsv)"
+    [[ -z "$BOUND_NAME" ]] || BOUND=true
   fi
 else
+  : "${ALLOWED_USERS?no web app in $RESOURCE_GROUP yet, so set ALLOWED_USERS (empty lets any tado account with the passphrase sign in)}"
+  CUSTOM_DOMAIN="${CUSTOM_DOMAIN:-}"
   params+=("image=ghcr.io/$(tr '[:upper:]' '[:lower:]' <<<"$REPO"):latest")
 fi
-params+=("customDomainBound=$BOUND" "allowedUsers=${ALLOWED_USERS:-}" "oauthRedirectUris=${OAUTH_REDIRECT_URIS:-}")
+params+=("customDomain=$CUSTOM_DOMAIN" "customDomainBound=$BOUND" "allowedUsers=${ALLOWED_USERS:-}" "oauthRedirectUris=${OAUTH_REDIRECT_URIS:-}")
 # The uptime alert waits for a deployed app, so a fresh setup doesn't email about a container
 # that hasn't been pushed yet. ENABLE_ALERT=1 forces it on.
 if [[ -n "${ALERT_EMAIL:-}" && ( -n "$APP_NAME" || "${ENABLE_ALERT:-}" == "1" ) ]]; then
@@ -127,7 +139,12 @@ APP_NAME="$(out appName)"
 KEY_VAULT_NAME="$(out keyVaultName)"
 
 retry az keyvault secret list --vault-name "$KEY_VAULT_NAME" -o none
-if [[ "${ROTATE:-}" == "1" ]] || ! az keyvault secret show --vault-name "$KEY_VAULT_NAME" --name "$SECRET_NAME" --query id -o none 2>/dev/null; then
+# Look secrets up in the list, so a failed request stops the script instead of reading as "missing"
+# and replacing a live secret.
+find_secret() { az keyvault secret list --vault-name "$KEY_VAULT_NAME" --query "[?name=='$1'].name" -o tsv; }
+HAS_KEY="$(find_secret "$SECRET_NAME")"
+HAS_PASSPHRASE="$(find_secret "$PASSPHRASE_SECRET")"
+if [[ "${ROTATE:-}" == "1" || -z "$HAS_KEY" ]]; then
   echo "==> Writing a new $SECRET_NAME"
   # Through a private temp file, so the key isn't on a command line or in shell history.
   TMP="$(umask 077 && mktemp)"
@@ -141,12 +158,11 @@ else
   echo "==> $SECRET_NAME already exists (ROTATE=1 to replace it; that signs everyone out)"
 fi
 
-if [[ -n "${SIGNIN_PASSPHRASE:-}" ]] || ! az keyvault secret show --vault-name "$KEY_VAULT_NAME" --name "$PASSPHRASE_SECRET" --query id -o none 2>/dev/null; then
+if [[ -n "${SIGNIN_PASSPHRASE:-}" || -z "$HAS_PASSPHRASE" ]]; then
   echo "==> Writing $PASSPHRASE_SECRET"
   TMP="$(umask 077 && mktemp)"
   trap 'rm -f "$TMP"' EXIT
   if [[ -n "${SIGNIN_PASSPHRASE:-}" ]]; then
-    [[ ${#SIGNIN_PASSPHRASE} -ge 12 ]] || { echo "SIGNIN_PASSPHRASE must be at least 12 characters" >&2; exit 1; }
     printf '%s' "$SIGNIN_PASSPHRASE" >"$TMP"
   else
     printf '%s' "$(openssl rand -base64 24 | tr '+/' '-_')" >"$TMP"
@@ -158,7 +174,22 @@ if [[ -n "${SIGNIN_PASSPHRASE:-}" ]] || ! az keyvault secret show --vault-name "
 else
   echo "==> $PASSPHRASE_SECRET already exists (set SIGNIN_PASSPHRASE to replace it)"
 fi
-[[ "${RESTART:-}" != "1" ]] || az webapp restart -g "$RESOURCE_GROUP" -n "$APP_NAME" -o none
+if [[ "${RESTART:-}" == "1" ]]; then
+  # App Service caches Key Vault references for up to 24 hours and only documents a configuration
+  # change or this call as refetching them, so a restart alone could keep the old secret in use.
+  echo "==> Refreshing Key Vault references and restarting"
+  REFRESH_URL="https://management.azure.com$(out appId)/config/configreferences/appsettings/refresh?api-version=2022-03-01"
+  if ! retry az rest --method post --url "$REFRESH_URL" -o none ||
+    ! az webapp restart -g "$RESOURCE_GROUP" -n "$APP_NAME" -o none; then
+    cat >&2 <<EOT
+The new secret is in Key Vault, but the app may still be using the old one. Finish with:
+  az rest --method post --url "$REFRESH_URL"
+  az webapp restart -g $RESOURCE_GROUP -n $APP_NAME
+then run this script again without ROTATE or SIGNIN_PASSPHRASE.
+EOT
+    exit 1
+  fi
+fi
 
 echo "==> GitHub environment $GH_ENVIRONMENT (main branch only) and Actions settings"
 gh api -X PUT "repos/$REPO/environments/$GH_ENVIRONMENT" --input - >/dev/null <<EOT
