@@ -45,14 +45,19 @@ describe('get_presence', () => {
     const result = await call('get_presence', { includePhones: false });
     expect(result.structuredContent).toMatchObject({ presence: 'AWAY', mode: 'manual' });
     expect(result.structuredContent).not.toHaveProperty('phones');
+    expect(result.structuredContent).not.toHaveProperty('modeNote');
     expect(tado.state.requests).toEqual([`my /api/v2/homes/${HOME_ID}/state`]);
   });
 
-  it('treats a missing presenceLocked (no subscription) as automatic', async () => {
+  it('reports a missing presenceLocked (no subscription) as set by hand', async () => {
     const { call, tado } = await connect();
     tado.state.fixtures.set(STATE, { presence: 'HOME' });
     const result = await call('get_presence', { includePhones: false });
-    expect(result.structuredContent).toMatchObject({ mode: 'auto' });
+    expect(result.structuredContent).toMatchObject({
+      presence: 'HOME',
+      mode: 'manual',
+      modeNote: expect.stringMatching(/needs a tado subscription/) as string,
+    });
   });
 
   it('maps tado errors to tool errors', async () => {

@@ -40,7 +40,8 @@ Notes:
 - `get_room_history` trims tado's day report (which starts ~23:45 the day before) to the local day
   and returns hourly temperature and humidity, heating periods, setpoints and events.
 - `get_hot_water_schedule` is the plan only. tado X has no hot water history or relay state.
-- `get_presence` reports phones as at home or not; never locations.
+- `get_presence` reports phones as at home or not; never locations. Without a tado subscription
+  (`presenceLocked` missing) `mode` is always `manual`, with a `modeNote` saying why.
 - `get_energy_tariffs` and `get_meter_readings` read Energy IQ on `energy-insights.tado.com`,
   known from community clients only and not verified live. Prices are in the currency's minor
   unit (pence or cents) per m³ or kWh, as tado's `tariffInCents`. `get_meter_readings` returns
