@@ -124,15 +124,24 @@ export function loadHotWater(
   );
 }
 
+/**
+ * tado sends a boost's end with nanoseconds; report it like every other time (ISO 8601, whole
+ * seconds). Anything that isn't a time is passed on as it came.
+ */
+function isoTime(value: string): string {
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? value : new Date(time).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 /** What a hot water state means, as the tools report it. */
 export function summarise(value: HotWaterState): Record<string, unknown> {
   const next = value.nextStateChange;
   const nextChange =
     typeof next === 'string'
-      ? { at: next }
+      ? { at: isoTime(next) }
       : next?.at === undefined
         ? null
-        : { at: next.at, ...(next.state === undefined ? {} : { state: next.state }) };
+        : { at: isoTime(next.at), ...(next.state === undefined ? {} : { state: next.state }) };
   return {
     ...describe(value.state),
     tadoState: value.state,

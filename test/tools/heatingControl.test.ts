@@ -277,13 +277,58 @@ describe('resume_schedule', () => {
 });
 
 describe('set_open_window', () => {
-  it('ends open window mode', async () => {
-    const { call, tado } = await setup();
+  /** Rooms whose open window mode follows the writes made so far, as tado's would. */
+  function followWrites(tado: Awaited<ReturnType<typeof setup>>['tado']) {
+    tado.state.fixtures.set(ROOMS_KEY, () =>
+      ROOMS.map((room) => {
+        const last = tado.state.writes.findLast((w) =>
+          w.path.endsWith(`/rooms/${room.id}/openWindow`),
+        );
+        if (last === undefined) return room;
+        return { ...room, openWindow: last.method === 'POST' ? { activated: true } : null };
+      }),
+    );
+  }
+
+  it('ends open window mode and confirms it from the room', async () => {
+    const { call, tado, lines } = await setup();
+    followWrites(tado);
     const result = answer(await call('set_open_window', { roomId: 2, active: false }));
     expect(tado.state.writes.map((w) => `${w.method} ${w.path}`)).toEqual([
       `DELETE /homes/${HOME_ID}/rooms/2/openWindow`,
     ]);
-    expect(result.previousOpenWindow).toBe(true);
+    expect(result).toMatchObject({ openWindow: false, verified: true, previousOpenWindow: true });
+    expect(tado.state.apiCalls).toBe(3);
+    expect(audits(lines).at(-1)).toMatchObject({ details: { tadoCalls: 3, verified: true } });
+    expectNoSecrets(lines);
+    // The read-back is the fresh state: the next read costs nothing.
+    await call('get_room_state', { roomId: 2 });
+    expect(tado.state.apiCalls).toBe(3);
+  });
+
+  it('turns open window mode on when tado has detected one', async () => {
+    const { call, tado } = await setup();
+    followWrites(tado);
+    const result = answer(await call('set_open_window', { roomId: 1, active: true }));
+    expect(result).toMatchObject({ openWindow: true, verified: true, previousOpenWindow: false });
+  });
+
+  it('says when tado accepts turning it on but nothing changes', async () => {
+    const { call, tado } = await setup();
+    const text = errorText(await call('set_open_window', { roomId: 1, active: true }));
+    expect(text).toMatch(/did not turn on/);
+    expect(tado.state.writes).toHaveLength(1);
+  });
+
+  it('answers unverified when the room cannot be read back', async () => {
+    const { call, tado } = await setup();
+    let reads = 0;
+    tado.state.fixtures.set(ROOMS_KEY, () =>
+      ++reads === 1 ? ROOMS : new Response('{}', { status: 503 }),
+    );
+    const result = answer(await call('set_open_window', { roomId: 2, active: false }));
+    expect(result).toMatchObject({ openWindow: false, verified: false });
+    expect(result.note).toMatch(/read back/);
   });
 
   it('explains that tado must detect an open window first', async () => {

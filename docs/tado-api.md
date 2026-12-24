@@ -89,14 +89,14 @@ update this table.
 | `hops` `POST homes/{home}/rooms/{room}/manualControl`                                       | `set_room_temperature`                      | yes        |
 | `hops` `DELETE homes/{home}/rooms/{room}/manualControl`                                     | `resume_schedule` (one room)                | yes        |
 | `hops` `POST homes/{home}/quickActions/resumeSchedule`                                      | `resume_schedule` (all rooms)               | no         |
-| `hops` `POST` / `DELETE homes/{home}/rooms/{room}/openWindow`                               | `set_open_window`                           | no         |
+| `hops` `POST` / `DELETE homes/{home}/rooms/{room}/openWindow`                               | `set_open_window`                           | partly     |
 | `hops` `POST homes/{home}/quickActions/boost`                                               | `boost_heating`                             | no         |
 | `hops` `POST homes/{home}/quickActions/allOff`                                              | `turn_off_heating`                          | no         |
 | `hops` `POST homes/{home}/rooms/{room}/schedule`                                            | `set_schedule`                              | yes        |
 | `hops` `PUT homes/{home}/programmer/domesticHotWater/schedule`                              | `set_hot_water_schedule`                    | yes        |
 | `hops` `PUT homes/{home}/settings/away/rooms/{room}`                                        | `set_away_temperature`                      | yes        |
-| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{temperatureOffset}`          | `set_temperature_offset`                    | no         |
-| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{childLockEnabled}`           | `set_child_lock`                            | no         |
+| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{temperatureOffset}`          | `set_temperature_offset`                    | yes        |
+| `hops` `PATCH homes/{home}/roomsAndDevices/devices/{serial}` `{childLockEnabled}`           | `set_child_lock`                            | yes        |
 | `hops` `PATCH homes/{home}/roomsAndDevices/rooms/{room}` `{deviceManualControlTermination}` | `set_manual_control_default`                | yes        |
 | `hops` `POST homes/{home}/roomsAndDevices/devices/{serial}/identify`                        | `identify_device`                           | no (fails) |
 | `graphql` `POST graphql` `identifyDevice` mutation                                          | `identify_device` (fallback)                | yes        |
@@ -105,10 +105,10 @@ update this table.
 | `hops` `POST homes/{home}/programmer/domesticHotWater/boost` `{boost:"ON"}`                 | `set_hot_water` boost                       | yes        |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/resumeSchedule`                       | `set_hot_water` stop_boost, resume_schedule | yes        |
 | `hops` `POST homes/{home}/programmer/domesticHotWater/manualControl` `{setpoint}`           | `set_hot_water` setpoint                    | no         |
-| `energy` `POST homes/{home}/tariffs`                                                        | `add_energy_tariff`                         | no         |
-| `energy` `DELETE homes/{home}/tariffs/{tariffId}`                                           | `delete_energy_tariff`                      | no         |
-| `energy` `POST homes/{home}/meterReadings`                                                  | `add_meter_reading`                         | no         |
-| `energy` `DELETE homes/{home}/meterReadings/{readingId}`                                    | `delete_meter_reading`                      | no         |
+| `energy` `POST homes/{home}/tariffs`                                                        | `add_energy_tariff`                         | yes        |
+| `energy` `DELETE homes/{home}/tariffs/{tariffId}`                                           | `delete_energy_tariff`                      | yes        |
+| `energy` `POST homes/{home}/meterReadings`                                                  | `add_meter_reading`                         | yes        |
+| `energy` `DELETE homes/{home}/meterReadings/{readingId}`                                    | `delete_meter_reading`                      | yes        |
 | `hops` `PATCH homes/{home}/settings/flowTemperatureOptimization`                            | `set_flow_temperature`                      | no         |
 
 Body shapes:
@@ -132,7 +132,8 @@ preheatingLevel }`; PUT takes the same without `roomId`. Sources: `mattdavis90/n
   OFF with `0` and no `preheatingLevel`, so both are read leniently. The accepted temperature
   range and steps are unknown; the tool allows 5–25 °C in 0.1 °C steps. Verified 2026-12-11: GET
   shape as above, and a PUT of mode ON with the same temperature and preheating level was accepted
-  and read back unchanged. OFF's body (null or 0) is still unverified.
+  and read back unchanged. Verified 2026-12-24: OFF as the tool sends it was accepted and read back
+  as `mode: OFF` with a null temperature, and ON with the earlier temperature put it back.
 - **holiday mode** (needs Auto-Assist): GET answers `{ enabled, active, startDate, endDate,
 roomSettings, hotWaterSettings }` (ISO times in UTC), or `{}` when no holiday was ever set; a
   404 is treated as "not available" (no subscription). PATCH takes only `{ enabled }`, or
@@ -191,7 +192,8 @@ tariffs the user enters. It lives on its own host, `energy-insights.tado.com/api
 `mattdavis90/node-tado-client` (`src/base.ts`), `rleatherb/ha-tado-x-enhanced`
 (`custom_components/tado_x/api.py`) and `HeeroML/ha-tado-x` `docs/API.md` ("minder and Energy
 IQ"). Verified 2026-12-11: both GETs answer on a home with no tariffs or readings entered (empty
-lists). The list item shapes and the writes are still unverified.
+lists). Verified 2026-12-24: adding a tariff and a meter reading answers the
+new id, both show in the lists in the shapes below, and deleting each by id empties the list again.
 
 - **Ids are strings.** Tariff and meter-reading ids are UUID strings (node-tado-client also types
   reading ids as numbers; both are read and answered as strings). They go into paths only after
@@ -240,8 +242,12 @@ reading }` (a whole number) and answers the new reading with its `id`.
   (`nextStateChange` as a string or an object), so everything but `state` is parsed leniently.
   A 404 means the home has no tado-controlled hot water; tools say so instead of failing.
 - **No per-room boost on tado X.** `quickActions/boost` boosts every room for 30 minutes.
-- **Open window mode** can only be turned on after tado has detected an open window in the room;
-  otherwise tado refuses (mapped to an `invalid` result).
+- **Open window mode** can only be turned on after tado has detected an open window in the room.
+  Sources say tado refuses otherwise (mapped to an `invalid` result), but live (2026-12-24) the
+  `POST` answered 2xx and changed nothing, and so did a `DELETE` with the mode already off. So
+  `set_open_window` reads the rooms back and answers `invalid` when the mode did not change.
+- **A hot water boost's end** (`nextStateChange` while `BOOST`) comes with nanoseconds; tools
+  report it in whole seconds like other times.
 - **Presence auto needs a subscription.** `presenceLocked` is absent from `homes/{home}/state`
   without Auto-Assist, and `DELETE presenceLock` may be refused. tado then never switches presence
   by itself, so `get_presence` reports `manual` (community-sourced: PyTado's `get_home_state`).

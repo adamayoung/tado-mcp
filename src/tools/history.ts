@@ -368,12 +368,17 @@ export function summariseRunningTimes(
     }
   }
 
+  const names = new Map(known.rooms?.map((room) => [room.id, room.name]));
   const days = entries.map(({ date, homeMinutes, rooms }) =>
     roomId === undefined
       ? {
           date,
           minutes: homeMinutes,
-          rooms: [...rooms].map(([id, minutes]) => ({ roomId: id, minutes })),
+          rooms: [...rooms].map(([id, minutes]) => ({
+            roomId: id,
+            ...(names.has(id) ? { name: names.get(id) ?? null } : {}),
+            minutes,
+          })),
         }
       : { date, minutes: rooms.get(roomId) ?? null },
   );
@@ -484,7 +489,7 @@ export const historyTools: ToolModule = {
         title: 'Get heating running time',
         description:
           'How many minutes the heating ran each day, for the whole home and for each room ' +
-          '(roomId as in list_rooms), over a range of up to 31 days. Pass roomId for one room ' +
+          '(roomId and name as in list_rooms), over a range of up to 31 days. Pass roomId for one room ' +
           'only. Rooms tado has no data for, usually because the valve was offline, are listed ' +
           'in incompleteRooms with the dates: that means unknown, not 0. Costs 1 tado API call ' +
           'for the whole range, however many rooms, plus 1 if the room list is not cached.',
