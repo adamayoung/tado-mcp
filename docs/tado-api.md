@@ -219,6 +219,13 @@ reading }` (a whole number) and answers the new reading with its `id`.
   local day and ends at 23:59:59.999. `summariseDay` (`src/tools/history.ts`) trims every series
   to the requested local day and reports the last minute as `24:00`. tado also ends a day's
   setpoint blocks at 23:59 and starts the next day's at 23:59; that last-minute block is dropped.
+- **Offline valves look alive.** While a room's valve is offline, hops `rooms` and
+  `roomsAndDevices` keep answering its last temperature and humidity, and a heating power of 0,
+  with no timestamp: only `connection.state` gives it away. minder `runningTimes` drops the room
+  from `zones` on offline days, after first reporting 0 for a day or so. `dayReport` is honest
+  about readings (none, plus `MEASURING_DEVICE_DISCONNECTED` stripes) but shows no call for heat;
+  its setpoints still come from tado's side. `airComfort` answers null levels. The tools report
+  all of these as unknown (**verified** 2026-12-24).
 - **Schedules end at `24:00`.** Room and hot water schedules use `HH:MM` with `24:00` for the end
   of the day. `set_schedule` requires 00:00 to 24:00 with no gaps and rounds to 0.1 °C. If tado
   ever stored finer temperatures, writing `previousBlocks` back would be refused (none seen yet).

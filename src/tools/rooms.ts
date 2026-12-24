@@ -114,16 +114,22 @@ const DEVICE_TYPES: Record<string, string> = {
 
 function device(raw: Device) {
   const type = raw.type ?? 'unknown';
+  const connected = raw.connection?.state === 'CONNECTED';
   return {
     // The id set_temperature_offset and set_child_lock take.
     ...(raw.serialNumber === undefined ? {} : { serialNumber: raw.serialNumber }),
     type,
     model: DEVICE_TYPES[type] ?? type,
-    connected: raw.connection?.state === 'CONNECTED',
+    connected,
     ...(raw.batteryState == null ? {} : { battery: raw.batteryState }),
     ...(raw.mountingState == null ? {} : { mounting: raw.mountingState }),
     ...(raw.firmwareVersion == null ? {} : { firmware: raw.firmwareVersion }),
-    ...(raw.temperatureAsMeasured == null ? {} : { measuredCelsius: raw.temperatureAsMeasured }),
+    // tado keeps an offline device's last temperature: name it so it can't pass for a live one.
+    ...(raw.temperatureAsMeasured == null
+      ? {}
+      : connected
+        ? { measuredCelsius: raw.temperatureAsMeasured }
+        : { lastKnownCelsius: raw.temperatureAsMeasured }),
     ...(raw.temperatureOffset == null ? {} : { offsetCelsius: raw.temperatureOffset }),
     ...(raw.childLockEnabled == null ? {} : { childLock: raw.childLockEnabled }),
   };
@@ -197,22 +203,50 @@ function termination(raw: z.infer<typeof Termination>) {
   };
 }
 
+const OFFLINE_NOTE =
+  "This room's valve or sensor is offline, so there is no current reading. Any lastKnown values " +
+  "are from before it dropped out, possibly days ago (tado doesn't say when); get_room_history " +
+  'shows when it was offline. The setting is what tado wants, not what the valve is doing.';
+
+/**
+ * What a room measures. tado repeats an offline room's last readings for as long as it is offline,
+ * with no timestamp, so those are only given as `lastKnown`, never as current.
+ */
+function readings(room: Room, connected: boolean) {
+  const celsius = room.sensorDataPoints?.insideTemperature?.value ?? null;
+  const humidityPercent = room.sensorDataPoints?.humidity?.percentage ?? null;
+  if (connected) {
+    return {
+      currentCelsius: celsius,
+      humidityPercent,
+      heatingPowerPercent: room.heatingPower?.percentage ?? null,
+    };
+  }
+  return {
+    currentCelsius: null,
+    humidityPercent: null,
+    heatingPowerPercent: null,
+    ...(celsius === null && humidityPercent === null
+      ? {}
+      : { lastKnown: { celsius, humidityPercent } }),
+    offlineNote: OFFLINE_NOTE,
+  };
+}
+
 export function roomState(room: Room) {
   const manual = termination(room.manualControlTermination);
   const boost = termination(room.boostMode);
-  const sensors = room.sensorDataPoints;
+  const connected = room.connection?.state === 'CONNECTED';
   return {
     roomId: room.id,
     name: room.name ?? null,
-    currentCelsius: sensors?.insideTemperature?.value ?? null,
-    humidityPercent: sensors?.humidity?.percentage ?? null,
+    connected,
+    ...readings(room, connected),
     setting: setting(room.setting),
-    heatingPowerPercent: room.heatingPower?.percentage ?? null,
     mode: boost !== null ? 'boost' : manual !== null ? 'manual' : 'schedule',
     ...(manual === null ? {} : { manualControl: manual }),
     ...(boost === null ? {} : { boost }),
     openWindow: room.openWindow?.activated === true,
-    connected: room.connection?.state === 'CONNECTED',
     ...(room.nextScheduleChange?.start == null
       ? {}
       : {
@@ -278,7 +312,8 @@ export const roomTools: ToolModule = {
           'devices, plus devices not in a room such as the bridge. Each device has its ' +
           'serialNumber (the id set_temperature_offset and set_child_lock take), model, ' +
           'connected or not, battery state, firmware, and for valves and sensors the ' +
-          'temperature it measures (measuredCelsius, °C, as of asOf), its temperature offset ' +
+          'temperature it measures (measuredCelsius, °C, as of asOf; an offline device has ' +
+          'lastKnownCelsius instead, which may be days old), its temperature offset ' +
           '(offsetCelsius, °C) and child lock. Cached for hours, so usually costs no tado API ' +
           'calls. For live room temperatures use get_room_state.',
         inputSchema: z.object({ homeId: homeIdInput }),
@@ -340,7 +375,8 @@ export const roomTools: ToolModule = {
           'Live state of every room in a home, or of one room: current temperature (°C), ' +
           'humidity (%), target setting, heating power (%), whether it follows the schedule or ' +
           'a manual override or boost (and when that ends), open window, connection and the ' +
-          'next schedule change. One tado call covers all rooms and is cached for a few ' +
+          'next schedule change. A room whose valve is offline (connected false) has no current ' +
+          'readings, only lastKnown ones that may be days old. One tado call covers all rooms and is cached for a few ' +
           'minutes, so ask for all rooms rather than one at a time.',
         inputSchema: z.object({
           homeId: homeIdInput,

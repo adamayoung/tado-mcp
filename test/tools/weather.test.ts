@@ -88,10 +88,22 @@ describe('get_air_comfort', () => {
         { roomId: 2, temperature: 'COLD', humidity: 'COMFY' },
       ],
     });
+    expect(result.structuredContent).not.toHaveProperty('noReadingNote');
     await call('get_air_comfort');
     expect(tado.state.apiCalls).toBe(1);
     expect(tado.state.requests).toEqual([`hops /homes/${HOME_ID}/airComfort`]);
     expectNoSecrets(lines, ['FAIR', 'COMFY', 'HUMID']);
+  });
+
+  it('explains a room with no comfort level', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(AIR, {
+      ...airBody,
+      comfort: [...airBody.comfort, { roomId: 3, temperatureLevel: null, humidityLevel: null }],
+    });
+    const content = (await call('get_air_comfort')).structuredContent as Record<string, unknown>;
+    expect(content.rooms).toContainEqual({ roomId: 3, temperature: null, humidity: null });
+    expect(content.noReadingNote).toMatch(/offline/);
   });
 
   it('says when tado refuses or has no air comfort', async () => {

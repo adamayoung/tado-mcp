@@ -32,6 +32,7 @@ const ROOMS_AND_DEVICES = {
           type: 'VA04',
           connection: { state: 'DISCONNECTED' },
           batteryState: 'LOW',
+          temperatureAsMeasured: 26.62,
         },
       ],
     },
@@ -115,7 +116,16 @@ const quotaUsedUp = () =>
     },
   });
 
-const NAMES = ['Living Room', 'Bedroom', 'VA0000000001', 'IB0000000001', '19.87', '20.25', '20.12'];
+const NAMES = [
+  'Living Room',
+  'Bedroom',
+  'VA0000000001',
+  'IB0000000001',
+  '19.87',
+  '20.25',
+  '20.12',
+  '26.62',
+];
 
 describe('list_rooms', () => {
   it('lists rooms and devices from one bulk call, then from cache', async () => {
@@ -148,7 +158,7 @@ describe('list_rooms', () => {
         },
         {
           roomId: 2,
-          devices: [{ connected: false, battery: 'LOW' }],
+          devices: [{ connected: false, battery: 'LOW', lastKnownCelsius: 26.62 }],
           manualControlDefault: { endsWhen: 'NEXT_TIME_BLOCK' },
         },
       ],
@@ -227,6 +237,36 @@ describe('get_room_state', () => {
     await call('get_room_state');
     expect(tado.state.apiCalls).toBe(2);
     expectNoSecrets(lines, NAMES);
+  });
+
+  it("never gives an offline room's last readings as current", async () => {
+    const { call, tado, lines } = await connect();
+    const [online] = ROOMS;
+    tado.state.fixtures.set(hops('rooms'), [
+      {
+        ...online,
+        sensorDataPoints: { insideTemperature: { value: 26.62 }, humidity: { percentage: 42 } },
+        heatingPower: { percentage: 0 },
+        connection: { state: 'DISCONNECTED' },
+      },
+      { ...online, id: 2 },
+    ]);
+    const result = await call('get_room_state');
+    const { rooms } = result.structuredContent as { rooms: Record<string, unknown>[] };
+    expect(rooms[0]).toMatchObject({
+      connected: false,
+      currentCelsius: null,
+      humidityPercent: null,
+      heatingPowerPercent: null,
+      lastKnown: { celsius: 26.62, humidityPercent: 42 },
+      // The target is tado's own, so it is still current.
+      setting: { power: 'ON', targetCelsius: 20.5 },
+    });
+    expect(rooms[0]?.offlineNote).toMatch(/offline.*no current reading/);
+    expect(rooms[1]).toMatchObject({ connected: true, currentCelsius: 19.87 });
+    expect(rooms[1]).not.toHaveProperty('lastKnown');
+    expect(rooms[1]).not.toHaveProperty('offlineNote');
+    expectNoSecrets(lines, ['26.62']);
   });
 
   it('says not found for a room the home lacks', async () => {

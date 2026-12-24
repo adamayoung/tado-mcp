@@ -21,7 +21,7 @@ tado data carries `asOf`, plus `stale: true` when the quota ran out and a cached
 | `get_home_features`      | `homeSettings.ts`     | 0–1                              | `homeSettings` 24 h / 6 h                                         |
 | `get_flow_temperature`   | `homeSettings.ts`     | 0–1                              | `homeSettings` 24 h / 6 h (a 404 "not available" is cached too)   |
 | `get_room_history`       | `history.ts`          | 0–1 per room per day             | `dayReportRecent` 30 / 15 min; `dayReportPast` 30 days            |
-| `get_heating_time`       | `history.ts`          | 0–1 for up to 31 days, all rooms | `heatingTime` 60 / 15 min; `dayReportPast` when the range is past |
+| `get_heating_time`       | `history.ts`          | 0–2 for up to 31 days, all rooms | `heatingTime` 60 / 15 min; `dayReportPast` when the range is past |
 | `get_weather`            | `weather.ts`          | 0–1                              | `weather` 60 / 15 min                                             |
 | `get_air_comfort`        | `weather.ts`          | 0–1                              | `airComfort` 60 / 15 min                                          |
 | `get_presence`           | `presence.ts`         | 0–2 (1 without `includePhones`)  | `presence` 15 / 2 min; `phones` 60 / 15 min                       |
@@ -35,10 +35,18 @@ Notes:
 
 - `list_rooms` gives each device's `serialNumber` (the id the device writes take), firmware, and
   for valves and sensors `measuredCelsius` (the device's own reading, as of `asOf`, so possibly
-  hours old), `offsetCelsius` and `childLock`.
+  hours old; `lastKnownCelsius` instead when the device is offline), `offsetCelsius` and
+  `childLock`.
 - `get_room_state` returns every room from one call; ask for all rooms rather than one at a time.
+  An offline room (`connected: false`) has null `currentCelsius`, `humidityPercent` and
+  `heatingPowerPercent`; tado's leftover readings go in `lastKnown`, with an `offlineNote`.
+- `get_heating_time` compares tado's answer with the room list (`roomState` cache) and lists rooms
+  without data in `incompleteRooms` (`noDataDates`, `offlineNow`). For one room, a day without
+  data is `null`, not 0, and is left out of the average.
+- `get_air_comfort` adds a `noReadingNote` when tado has no level for a room.
 - `get_room_history` trims tado's day report (which starts ~23:45 the day before) to the local day
-  and returns hourly temperature and humidity, heating periods, setpoints and events.
+  and returns hourly temperature and humidity, heating periods, setpoints and events. Heating
+  `minutes` is `null` (unknown) when the valve was offline throughout; `sensorOfflineNote` says so.
 - `get_hot_water_schedule` is the plan only. tado X has no hot water history or relay state.
 - `get_presence` reports phones as at home or not; never locations. Without a tado subscription
   (`presenceLocked` missing) `mode` is always `manual`, with a `modeNote` saying why.
@@ -97,7 +105,7 @@ the cached list lacks it, the list is read once more in case it was added in the
 422, or a 2xx answer with a `message` and no `id`, is reported as refused with nothing saved.
 
 Audit `details` hold counts and flags only (`tadoCalls`, `allRooms`, `off`, `until`, `action`,
-`verified`, `available`, `changedCap`, `changedAutoAdaptation`, `features`), never ids, temperatures, presence, prices or meter readings.
+`verified`, `available`, `incompleteRooms`, `changedCap`, `changedAutoAdaptation`, `features`), never ids, temperatures, presence, prices or meter readings.
 
 ## Adding a tool
 
