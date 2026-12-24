@@ -26,7 +26,12 @@ export function createMcpServer(
 ): McpServer {
   const server = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
-    { instructions: SERVER_INSTRUCTIONS },
+    {
+      instructions: SERVER_INSTRUCTIONS,
+      // The tools only change with a deploy. Saying so ends a `subscriptions/listen` at once,
+      // rather than holding a stream open past the access token's life.
+      capabilities: { tools: { listChanged: false } },
+    },
   );
   wrapToolCalls(server, context, options.limiter);
   for (const module of modules) {

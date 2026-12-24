@@ -13,7 +13,7 @@ bearer middleware (src/auth/middleware.ts)
   │  unseal token (TokenSealer) → TadoSession { email, tado access token, homes }
   │  ALLOWED_USERS check on every request
   ▼
-per request: new McpServer + NodeStreamableHTTPServerTransport + TadoApi (src/mcp/server.ts)
+per request: new McpServer (src/mcp/server.ts) + TadoApi, served by protocol version
   │  wrapToolCalls: ToolCallLimiter (per account hash), one audit line per tool call
   ▼
 tool handler (src/tools/*) → runTool → cached(...) → TadoCache → context.tado (TadoApi)
@@ -24,6 +24,20 @@ tool handler (src/tools/*) → runTool → cached(...) → TadoCache → context
 
 The server is stateless per request: no MCP sessions, JSON responses. The only state shared
 between requests is in memory (see below), which is why the app runs as a single instance.
+
+### Protocol versions
+
+`POST /mcp` serves two generations of MCP from the same tools:
+
+- **2025 versions** (`initialize` handshake): the SDK's `NodeStreamableHTTPServerTransport`, stateless
+  and answering JSON. The SDK's own fallback for these clients would answer with event streams, so
+  `isLegacyRequest` routes them to the transport instead.
+- **2026-07-28** (no handshake, every request carries its version and client in `_meta`):
+  `createMcpHandler`. It also answers JSON, because no tool sends notifications while it runs. Its
+  error messages can quote headers and arguments, so only the error's name and code are logged.
+
+The server declares `tools.listChanged: false`: tools only change with a deploy. A client that calls
+`subscriptions/listen` is told so and its stream ends at once, so none outlives its access token.
 
 ### What lives in memory
 
