@@ -36,7 +36,7 @@ Write tools (they change your heating; MCP clients ask before calling them):
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `set_room_temperature`       | Set one room to a temperature or off, until the next schedule change, for N minutes, or until resumed.                    |
 | `resume_schedule`            | End manual control and boost in one room, or every room.                                                                  |
-| `set_open_window`            | Turn a room's open window mode on (after tado detects one) or off.                                                        |
+| `set_open_window`            | Turn a room's open window mode on (after tado detects one) or off; reads the room back to confirm.                        |
 | `boost_heating`              | Boost every room for 30 minutes (tado X has no per-room boost).                                                           |
 | `turn_off_heating`           | Turn every room off until resumed.                                                                                        |
 | `set_presence`               | Set the home to HOME or AWAY by hand, or back to auto (geofencing).                                                       |

@@ -42,6 +42,18 @@ describe('get_hot_water_state', () => {
     expect(result.structuredContent).not.toHaveProperty('setpointRangeCelsius');
   });
 
+  it("reports a boost's end without tado's nanoseconds", async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(DHW, {
+      state: 'BOOST',
+      nextStateChange: '2026-12-09T13:06:48.889965428Z',
+    });
+    const result = await call('get_hot_water_state');
+    expect(result.structuredContent).toMatchObject({
+      nextChange: { at: '2026-12-09T13:06:48Z' },
+    });
+  });
+
   it('says when tado does not control hot water, and remembers it', async () => {
     const { call, tado } = await connect();
     const result = await call('get_hot_water_state');

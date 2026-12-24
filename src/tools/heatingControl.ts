@@ -297,9 +297,9 @@ export const heatingControlTools: ToolModule = {
         title: 'Set open window mode',
         description:
           "Turn a room's open window mode on (heating pauses) or off (heating resumes). tado " +
-          'only allows turning it on after it has detected an open window in that room. This ' +
-          'is not the open window detection setting. Ask the user before calling. Costs two ' +
-          'tado API calls.',
+          'only allows turning it on after it has detected an open window in that room; the ' +
+          'tool reads the room back and says when it did not take effect. This is not the open ' +
+          'window detection setting. Ask the user before calling. Costs three tado API calls.',
         inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput,
@@ -334,15 +334,42 @@ export const heatingControlTools: ToolModule = {
               }
               throw error;
             }
+            // tado answers 204 to turning it on even when it has detected no open window, and
+            // then changes nothing, so only the room's state says what happened.
+            let after: boolean | undefined;
+            try {
+              after = (await before(context, home, roomId)).rooms[0]?.openWindow;
+            } catch (error) {
+              if (!isTadoError(error)) throw error;
+            }
+            if (after !== undefined && after !== active) {
+              throw new TadoError(
+                'invalid',
+                active
+                  ? 'tado accepted the request but open window mode did not turn on: it only ' +
+                      'works after tado has detected an open window in this room. Nothing was ' +
+                      'changed.'
+                  : 'tado accepted the request but the room still shows open window mode on. ' +
+                      'Check get_room_state in a minute.',
+              );
+            }
             return jsonResult(
               {
                 homeId: home.id,
                 roomId,
                 openWindow: active,
+                verified: after !== undefined,
+                ...(after === undefined
+                  ? {
+                      note:
+                        'tado accepted the request, but the room could not be read back to ' +
+                        'confirm it. Check get_room_state.',
+                    }
+                  : {}),
                 previousOpenWindow: previous.rooms[0]?.openWindow ?? null,
                 previousAsOf: previous.asOf,
               },
-              { tadoCalls: previous.tadoCalls + 1, active },
+              { tadoCalls: previous.tadoCalls + 2, active, verified: after !== undefined },
             );
           },
           { write: true },

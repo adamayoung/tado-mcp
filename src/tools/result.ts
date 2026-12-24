@@ -85,7 +85,8 @@ export async function runTool(
           );
         case 'not_found':
           return errorResult(
-            'tado has no such home, room or device. Call list_homes for valid ids.',
+            'tado has no such home, room or device. Call list_homes for homeIds and list_rooms ' +
+              'for roomIds and device serial numbers.',
             'not_found',
           );
         case 'rate_limited': {

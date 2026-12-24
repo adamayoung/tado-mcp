@@ -418,8 +418,8 @@ describe('get_heating_time', () => {
           date: '2026-12-01',
           minutes: 90,
           rooms: [
-            { roomId: ROOM, minutes: 60 },
-            { roomId: 8, minutes: 30 },
+            { roomId: ROOM, name: 'Room A', minutes: 60 },
+            { roomId: 8, name: 'Room B', minutes: 30 },
           ],
         },
         { date: '2026-12-02', minutes: 10 },
