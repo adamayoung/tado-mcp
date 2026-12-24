@@ -148,8 +148,19 @@ export function createApp(config: Config, deps: AppDependencies): Express {
       // Stateless: a fresh server per request, so tokens never outlive it.
       const newServer = () => createMcpServer(context, toolModules, { limiter: callLimiter });
 
+      let legacy: boolean;
       try {
-        if (!(await isLegacy(req))) {
+        legacy = await isLegacy(req);
+      } catch (error) {
+        // A Host header that makes no valid URL. The message quotes the URL, so don't log it.
+        const errorName = error instanceof Error ? error.name : 'unknown';
+        requestLogger.warn('mcp request unreadable', { errorName });
+        sendJsonRpcError(res, 400, -32600, 'Bad request');
+        return;
+      }
+
+      try {
+        if (!legacy) {
           await serveModern(newServer, requestLogger)(req, res, req.body);
           return;
         }

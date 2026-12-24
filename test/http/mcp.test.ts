@@ -118,6 +118,21 @@ describe('MCP over HTTP: 2025 protocol versions', () => {
     }
   });
 
+  it.each(['a b', 'x@mcp.example.com', 'a:99999'])(
+    'refuses the malformed Host %j without logging the URL',
+    async (host) => {
+      const { app, token, lines } = setup();
+      const res = await request(app)
+        .post('/mcp?private=value')
+        .set({ Host: host, Authorization: `Bearer ${token}` })
+        .send(rpc('ping'));
+      expect(res.status).toBe(400);
+      expect(lines.join('\n')).toContain('mcp request unreadable');
+      expect(lines.join('\n')).not.toContain('private');
+      expect(lines.join('\n')).not.toContain(host);
+    },
+  );
+
   it('refuses bodies that are not JSON', async () => {
     const { post } = setup();
     const res = await post('{' as unknown as object, { 'Content-Type': 'application/json' });
