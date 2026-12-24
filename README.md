@@ -18,7 +18,7 @@ a manual setting ends at the next schedule change by default.
 | `get_away_temperature`   | One room's away setting: the temperature it's kept at while nobody is home, or off.                                                               |
 | `get_holiday_mode`       | Holiday mode: on or off, start and end (local), status (scheduled, active, ended). Needs Auto-Assist.                                             |
 | `get_room_history`       | One room's day: hourly temperature and humidity, heating periods, setpoints, events.                                                              |
-| `get_heating_time`       | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call. Lists rooms with missing data.                                 |
+| `get_heating_time`       | Minutes the heating ran per day, whole home and per room, up to 31 days at once. Lists rooms with missing data.                                   |
 | `get_weather`            | Outside temperature, solar intensity and condition at the home.                                                                                   |
 | `get_presence`           | Home or away, auto (geofencing) or manual, and which tracked phones are home.                                                                     |
 | `get_air_comfort`        | Air freshness, last open window, and each room's temperature/humidity comfort.                                                                    |
