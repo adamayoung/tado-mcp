@@ -173,7 +173,7 @@ export const deviceControlTools: ToolModule = {
           'temperature and the current offset from list_rooms. Answers the previous offset: ' +
           'pass it back to undo. Costs one tado call, plus one to read the devices when they ' +
           'were not read in the last 5 minutes.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           serialNumber: serialNumberInput,
           offsetCelsius: z
@@ -184,7 +184,7 @@ export const deviceControlTools: ToolModule = {
               `Offset °C, -${MAX_OFFSET} to ${MAX_OFFSET}, rounded to 0.1. 0 removes the ` +
                 'correction.',
             ),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, serialNumber, offsetCelsius }) =>
@@ -242,11 +242,11 @@ export const deviceControlTools: ToolModule = {
           'It stays until changed again. Get serialNumber and the current lock from list_rooms. ' +
           'Answers the previous lock: pass it back to undo. Costs one tado call, plus one to ' +
           'read the devices when they were not read in the last 5 minutes.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           serialNumber: serialNumberInput,
           enabled: z.boolean().describe('true locks the valve buttons, false unlocks them.'),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, serialNumber, enabled }) =>
@@ -295,7 +295,7 @@ export const deviceControlTools: ToolModule = {
           'its light for a few seconds, so the user can tell which physical device it is. ' +
           'Changes no setting. Get serialNumber from list_rooms. Costs one or two tado calls, ' +
           'plus one to read the devices when they are not cached.',
-        inputSchema: { homeId: homeIdInput, serialNumber: serialNumberInput },
+        inputSchema: z.object({ homeId: homeIdInput, serialNumber: serialNumberInput }),
         annotations: WRITE,
       },
       ({ homeId, serialNumber }) =>
@@ -345,7 +345,7 @@ export const deviceControlTools: ToolModule = {
           'before calling. It stays until changed again. Answers the previous setting: pass it ' +
           'back to undo. Costs one tado call, plus one to read the rooms when they were not read ' +
           'in the last 5 minutes.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput,
           until: z
@@ -361,7 +361,7 @@ export const deviceControlTools: ToolModule = {
             .max(24 * 60)
             .optional()
             .describe('Minutes, 5 to 1440. Required when until is timer; leave out otherwise.'),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, roomId, until, durationMinutes }) =>

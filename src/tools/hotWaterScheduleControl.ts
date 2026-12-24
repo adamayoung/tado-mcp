@@ -94,7 +94,7 @@ export const hotWaterScheduleControlTools: ToolModule = {
           'previousBlocks, the day as it was, in the same shape: pass them back to undo. For ' +
           'a one-off change use set_hot_water instead. Costs one tado call, plus one to read ' +
           'the schedule when it was not read in the last 5 minutes.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           day: z.enum(DAYS).describe('The weekday to replace.'),
           blocks: z
@@ -102,7 +102,7 @@ export const hotWaterScheduleControlTools: ToolModule = {
             .min(1)
             .max(MAX_BLOCKS)
             .describe('The whole day, in order, from 00:00 to 24:00.'),
-        },
+        }),
         annotations: WRITE_DESTRUCTIVE,
       },
       ({ homeId, day, blocks }) =>

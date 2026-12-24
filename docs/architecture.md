@@ -13,7 +13,7 @@ bearer middleware (src/auth/middleware.ts)
   │  unseal token (TokenSealer) → TadoSession { email, tado access token, homes }
   │  ALLOWED_USERS check on every request
   ▼
-per request: new McpServer + StreamableHTTPServerTransport + TadoApi (src/mcp/server.ts)
+per request: new McpServer + NodeStreamableHTTPServerTransport + TadoApi (src/mcp/server.ts)
   │  wrapToolCalls: ToolCallLimiter (per account hash), one audit line per tool call
   ▼
 tool handler (src/tools/*) → runTool → cached(...) → TadoCache → context.tado (TadoApi)
@@ -46,7 +46,7 @@ tado calls, and a sign-in or refresh whose answer was lost just before it.
 ## Sign-in
 
 tado only offers the OAuth **device-code** flow to third parties. Our server is itself an OAuth
-2.1 authorization server (the MCP SDK's `mcpAuthRouter` plus `TadoOAuthProvider`), so MCP clients
+2.1 authorization server (`mcpAuthRouter` plus `TadoOAuthProvider`), so MCP clients
 do a normal authorization-code + PKCE flow with us, and our `/authorize` page runs tado's device
 flow behind it:
 
@@ -64,6 +64,14 @@ flow behind it:
    device code only once, so the result is kept for 5 minutes: if the connection drops, the next
    check gets a fresh code for the same sign-in. Those codes share one id, so only one works.
 5. The client exchanges the code (single use, via `UsedTokens`) for our access and refresh tokens.
+
+### Where the router comes from
+
+SDK v2 dropped its authorization server in favour of dedicated identity providers. tado only offers
+a device-code flow, so one of those can't stand in for ours. `mcpAuthRouter` and the OAuth error
+classes therefore come from `@modelcontextprotocol/server-legacy/auth`, the SDK's frozen copy of
+the v1 code. That package goes away in SDK v3: `/authorize`, `/token`, `/register` and the metadata
+need handlers of our own before then.
 
 ### Why a passphrase
 

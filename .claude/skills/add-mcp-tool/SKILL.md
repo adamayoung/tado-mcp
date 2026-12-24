@@ -46,7 +46,7 @@ server.registerTool(
     title: 'Get <noun>',
     description: 'What it returns, units (°C, %), times local to the home, and what it costs in ' +
       'tado API calls (e.g. "Costs at most one tado API call; answers are cached.").',
-    inputSchema: { homeId: homeIdInput, roomId: roomIdInput }, // .describe() and bound everything
+    inputSchema: z.object({ homeId: homeIdInput, roomId: roomIdInput }), // .describe() and bound everything
     annotations: READ_ONLY,
   },
   ({ homeId, roomId }) =>

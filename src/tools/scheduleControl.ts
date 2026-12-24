@@ -124,7 +124,7 @@ export const scheduleControlTools: ToolModule = {
           'change only what the user asked for. Answers previousBlocks, the day as it was, in ' +
           'the same shape: pass them back to undo. Costs one tado call, plus one to read the ' +
           'schedule when it was not read in the last 5 minutes.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput,
           day: z.enum(DAYS).describe('The weekday to replace.'),
@@ -133,7 +133,7 @@ export const scheduleControlTools: ToolModule = {
             .min(1)
             .max(MAX_BLOCKS)
             .describe('The whole day, in order, from 00:00 to 24:00.'),
-        },
+        }),
         annotations: WRITE_DESTRUCTIVE,
       },
       ({ homeId, roomId, day, blocks }) =>

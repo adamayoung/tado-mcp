@@ -48,7 +48,7 @@ export const weatherTools: ToolModule = {
           "The weather at the home's location as tado sees it: outside temperature (°C), solar " +
           'intensity (%) and the condition (e.g. SUN, CLOUDY_PARTLY, RAIN, NIGHT_CLEAR). Costs ' +
           'at most one tado API call; answers are cached.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId }) =>
@@ -83,7 +83,7 @@ export const weatherTools: ToolModule = {
           'when a window was last opened, and for each room whether it is COLD, COMFY, WARM or ' +
           'HOT and DRY, COMFY or HUMID. Rooms are by roomId (list_rooms has their names). Costs ' +
           'at most one tado API call; answers are cached.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId }) =>

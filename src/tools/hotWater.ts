@@ -60,7 +60,7 @@ export const hotWaterTools: ToolModule = {
           'by hand), the target temperature when tado knows it, and when the state next ' +
           'changes. Says so when tado does not control hot water in this home. Costs at most ' +
           'one tado API call; answers are cached.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId }) =>

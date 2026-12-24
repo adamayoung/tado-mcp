@@ -77,13 +77,13 @@ export const presenceTools: ToolModule = {
           "each phone on the home's tado account: its name as set in tado, whether location " +
           'tracking is on, and whether it is at home. No locations. Costs at most two tado API ' +
           'calls (one without phones); answers are cached.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           includePhones: z
             .boolean()
             .optional()
             .describe('Also list the phones tado tracks and which are at home. Default true.'),
-        },
+        }),
         annotations: READ_ONLY,
       },
       ({ homeId, includePhones }) =>

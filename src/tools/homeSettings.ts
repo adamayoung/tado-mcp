@@ -139,7 +139,7 @@ export const homeSettingsTools: ToolModule = {
           'Which optional tado X features the home has, such as geofencing, open window ' +
           'detection or care & protect, as tado names them (sorted). Costs at most one tado API ' +
           'call; answers are cached.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId }) =>
@@ -171,7 +171,7 @@ export const homeSettingsTools: ToolModule = {
           'are the range tado accepts. autoAdaptation, when enabled, lets tado tune the cap ' +
           'itself. Needs a boiler connected over OpenTherm; otherwise answers available false. ' +
           'Costs at most one tado API call; answers are cached.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId }) =>
@@ -204,7 +204,7 @@ export const homeSettingsTools: ToolModule = {
           'Needs a boiler connected over OpenTherm. Answers the previous setting: pass it back ' +
           'to undo. Costs one tado call, plus one to read the setting when it was not read in ' +
           'the last 5 minutes.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           maxFlowTemperatureCelsius: z
             .number()
@@ -222,7 +222,7 @@ export const homeSettingsTools: ToolModule = {
             .describe(
               'true lets tado tune the cap itself; false turns that off. Leave out to keep it.',
             ),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, maxFlowTemperatureCelsius, autoAdaptation }) =>

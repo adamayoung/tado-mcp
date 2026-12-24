@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { jsonResult, READ_ONLY, runTool } from './result.js';
 import type { ToolModule } from './types.js';
 
@@ -12,7 +13,7 @@ export const homeTools: ToolModule = {
         description:
           'List the tado X homes on the account, each with a homeId for the other tools, its ' +
           'name and time zone. Costs no tado API calls. Call this first.',
-        inputSchema: {},
+        inputSchema: z.object({}),
         annotations: READ_ONLY,
       },
       () =>

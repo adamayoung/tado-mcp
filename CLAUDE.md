@@ -1,7 +1,8 @@
 # CLAUDE.md
 
 MCP server for tado X smart heating, served over the MCP Streamable HTTP transport. TypeScript,
-ESM, Node >= 22, official `@modelcontextprotocol/sdk`, Express 5, zod 4, vitest. Modelled on
+ESM, Node >= 22, official MCP TypeScript SDK v2 (`@modelcontextprotocol/server`,
+`node`, `express`; `server-legacy` for the OAuth router; `client` in tests), Express 5, zod 4, vitest. Modelled on
 `adamayoung/smartmeter-mcp` and `adamayoung/icloud-mcp` (same auth, deploy and tool patterns).
 18 read tools and 20 write tools, all shipped; `docs/tado-api.md` says which are verified
 live.
@@ -151,8 +152,8 @@ infra/                main.bicep, setup.sh (create/update everything), custom-do
 Step by step in `.claude/skills/add-mcp-tool`. The essentials:
 
 - Register in `register(server, context)` with a snake_case name (reads start `get_`/`list_`;
-  a test checks that against `readOnlyHint`), `title`, `description`, a raw
-  zod `inputSchema` (`.describe()` every field, bound sizes) and annotations. List the module in
+  a test checks that against `readOnlyHint`), `title`, `description`, a
+  `z.object()` `inputSchema` (`.describe()` every field, bound sizes) and annotations. List the module in
   `src/tools/index.ts`.
 - Wrap the body in `runTool(context, name, async () => ...)` and return `jsonResult(data, details)`;
   `details` are audit facts (counts, tado calls spent). Never ids, temperatures, presence or

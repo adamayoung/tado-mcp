@@ -55,12 +55,12 @@ export const presenceControlTools: ToolModule = {
           'manual setting stays until it is set again or set back to auto. Auto needs a tado ' +
           'subscription (Auto-Assist). Returns the previous presence and mode so the change can ' +
           'be undone. Costs two tado API calls.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           mode: z
             .enum(['home', 'away', 'auto'])
             .describe('home or away to set presence by hand; auto to hand back to geofencing.'),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, mode }) =>
@@ -132,7 +132,7 @@ export const presenceControlTools: ToolModule = {
           'the target temperature by hand (setpointCelsius, within the range get_hot_water_state reports, else 30-65 °C) ' +
           'until the schedule is resumed. resume_schedule goes back to the schedule. Returns ' +
           'the previous state so the change can be undone. Costs two tado API calls.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           action: z
             .enum(HOT_WATER_ACTIONS)
@@ -143,7 +143,7 @@ export const presenceControlTools: ToolModule = {
             .max(80)
             .optional()
             .describe('Target water temperature in °C, for action setpoint only.'),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, action, setpointCelsius }) =>
