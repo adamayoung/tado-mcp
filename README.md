@@ -9,26 +9,26 @@ a manual setting ends at the next schedule change by default.
 
 ## Tools
 
-| Tool                     | What it does                                                                                                                        |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `list_homes`             | tado X homes on the account, with a `homeId` for the other tools. No tado calls.                                                    |
-| `list_rooms`             | Rooms with a `roomId`, their devices (serial, model, connection, battery, measured temperature, offset, child lock) and the bridge. |
-| `get_room_state`         | Live temperature, humidity, target, heating power, manual/boost, open window; all rooms in one call.                                |
-| `get_schedule`           | One room's weekly schedule: time blocks per day with power and target temperature.                                                  |
-| `get_away_temperature`   | One room's away setting: the temperature it's kept at while nobody is home, or off.                                                 |
-| `get_holiday_mode`       | Holiday mode: on or off, start and end (local), status (scheduled, active, ended). Needs Auto-Assist.                               |
-| `get_room_history`       | One room's day: hourly temperature and humidity, heating periods, setpoints, events.                                                |
-| `get_heating_time`       | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call.                                                  |
-| `get_weather`            | Outside temperature, solar intensity and condition at the home.                                                                     |
-| `get_presence`           | Home or away, auto (geofencing) or manual, and which tracked phones are home.                                                       |
-| `get_air_comfort`        | Air freshness, last open window, and each room's temperature/humidity comfort.                                                      |
-| `get_hot_water_state`    | Hot water on or off, schedule/boost/manual, setpoint and next change.                                                               |
-| `get_hot_water_schedule` | Hot water weekly ON/OFF schedule: periods per day, times on and hours on per day and week.                                          |
-| `get_energy_tariffs`     | Energy IQ tariffs (gas/electricity price per m³ or kWh, in pence/cents) with their dates.                                           |
-| `get_meter_readings`     | Energy IQ meter readings entered for the home, newest first.                                                                        |
-| `get_api_usage`          | The account's daily tado API quota: limit, calls left, when it refills.                                                             |
-| `get_home_features`      | Optional features the home has (e.g. geofencing, open window detection, care & protect).                                            |
-| `get_flow_temperature`   | Boiler flow temperature cap and its allowed range, and auto-adaptation. Needs OpenTherm.                                            |
+| Tool                     | What it does                                                                                                                                      |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_homes`             | tado X homes on the account, with a `homeId` for the other tools. No tado calls.                                                                  |
+| `list_rooms`             | Rooms with a `roomId`, their devices (serial, model, connection, battery, measured temperature, offset, child lock) and the bridge.               |
+| `get_room_state`         | Live temperature, humidity, target, heating power, manual/boost, open window; all rooms in one call. Offline rooms show last known readings only. |
+| `get_schedule`           | One room's weekly schedule: time blocks per day with power and target temperature.                                                                |
+| `get_away_temperature`   | One room's away setting: the temperature it's kept at while nobody is home, or off.                                                               |
+| `get_holiday_mode`       | Holiday mode: on or off, start and end (local), status (scheduled, active, ended). Needs Auto-Assist.                                             |
+| `get_room_history`       | One room's day: hourly temperature and humidity, heating periods, setpoints, events.                                                              |
+| `get_heating_time`       | Minutes the heating ran per day, whole home and per room, up to 31 days in 1 call. Lists rooms with missing data.                                 |
+| `get_weather`            | Outside temperature, solar intensity and condition at the home.                                                                                   |
+| `get_presence`           | Home or away, auto (geofencing) or manual, and which tracked phones are home.                                                                     |
+| `get_air_comfort`        | Air freshness, last open window, and each room's temperature/humidity comfort.                                                                    |
+| `get_hot_water_state`    | Hot water on or off, schedule/boost/manual, setpoint and next change.                                                                             |
+| `get_hot_water_schedule` | Hot water weekly ON/OFF schedule: periods per day, times on and hours on per day and week.                                                        |
+| `get_energy_tariffs`     | Energy IQ tariffs (gas/electricity price per m³ or kWh, in pence/cents) with their dates.                                                         |
+| `get_meter_readings`     | Energy IQ meter readings entered for the home, newest first.                                                                                      |
+| `get_api_usage`          | The account's daily tado API quota: limit, calls left, when it refills.                                                                           |
+| `get_home_features`      | Optional features the home has (e.g. geofencing, open window detection, care & protect).                                                          |
+| `get_flow_temperature`   | Boiler flow temperature cap and its allowed range, and auto-adaptation. Needs OpenTherm.                                                          |
 
 Write tools (they change your heating; MCP clients ask before calling them):
 

@@ -81,7 +81,8 @@ export const weatherTools: ToolModule = {
         description:
           "tado's air comfort view of the home: how fresh the air is (e.g. FRESH, FAIR, STALE), " +
           'when a window was last opened, and for each room whether it is COLD, COMFY, WARM or ' +
-          'HOT and DRY, COMFY or HUMID. Rooms are by roomId (list_rooms has their names). Costs ' +
+          'HOT and DRY, COMFY or HUMID (null when tado has no reading, usually because the valve ' +
+          'is offline). Rooms are by roomId (list_rooms has their names). Costs ' +
           'at most one tado API call; answers are cached.',
         inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
@@ -107,6 +108,13 @@ export const weatherTools: ToolModule = {
               airFreshness: air?.value ?? null,
               lastOpenWindow: air?.lastOpenWindow ?? null,
               rooms,
+              ...(rooms.some((room) => room.temperature === null || room.humidity === null)
+                ? {
+                    noReadingNote:
+                      'tado has no comfort level where a room shows null, usually because its ' +
+                      'valve or sensor is offline; get_room_state shows which rooms are.',
+                  }
+                : {}),
               ...freshness(result),
             },
             { rooms: rooms.length, tadoCalls: result.fromCache ? 0 : 1, stale: result.stale },

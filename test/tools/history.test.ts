@@ -8,6 +8,18 @@ const DAY = '2026-12-01';
 const REPORT_PATH = `my /api/v2/homes/${HOME_ID}/zones/${ROOM}/dayReport`;
 const MINDER_PATH = `minder /v1/homes/${HOME_ID}/runningTimes`;
 
+const ROOMS_PATH = `hops /homes/${HOME_ID}/rooms`;
+
+/** The home's room list, for spotting rooms running times leave out. */
+const homeRooms = (offline: number[] = []) =>
+  [
+    { id: ROOM, name: 'Room A' },
+    { id: 8, name: 'Room B' },
+  ].map((room) => ({
+    ...room,
+    connection: { state: offline.includes(room.id) ? 'DISCONNECTED' : 'CONNECTED' },
+  }));
+
 const temp = (celsius: number) => ({ celsius, fahrenheit: celsius * 1.8 + 32 });
 const at = (time: string, date = DAY) => `${date}T${time}:00.000Z`;
 
@@ -178,6 +190,7 @@ describe('get_room_history', () => {
       ],
       events: [{ from: '09:00', to: '09:20', type: 'OPEN_WINDOW_DETECTED' }],
       sensorOfflineMinutes: 30,
+      sensorOfflineNote: expect.stringMatching(/part of this day/) as string,
     });
     expect(result.structuredContent).not.toHaveProperty('partialDay');
     expect(tado.state.apiCalls).toBe(1);
@@ -194,6 +207,30 @@ describe('get_room_history', () => {
     expect(second).toMatchObject({ details: { tadoCalls: 0 } });
     // Temperatures and ids stay out of the logs.
     expectNoSecrets(lines, ['21.5', '17.04', 'OPEN_WINDOW', DAY]);
+  });
+
+  it('says heating is unknown, not 0, on a day the valve was offline throughout', async () => {
+    const { call, tado } = await connect();
+    const base = dayReport();
+    const all = { from: at('00:00'), to: `${DAY}T23:59:59.999Z` };
+    tado.state.fixtures.set(REPORT_PATH, {
+      ...base,
+      measuredData: { measuringDeviceConnected: { dataIntervals: [{ ...all, value: false }] } },
+      stripes: {
+        dataIntervals: [{ ...all, value: { stripeType: 'MEASURING_DEVICE_DISCONNECTED' } }],
+      },
+      callForHeat: { dataIntervals: [{ ...all, value: 'NONE' }] },
+    });
+    const result = await call('get_room_history', { roomId: ROOM, date: DAY });
+    const content = result.structuredContent as Record<string, unknown>;
+    expect(content).toMatchObject({
+      temperature: null,
+      heating: { minutes: null, periods: [] },
+      sensorOfflineMinutes: 1440,
+    });
+    expect(content.sensorOfflineNote).toMatch(/unknown, not zero/);
+    // Setpoints are tado's own, so they stand.
+    expect(content.setpoints).toHaveLength(3);
   });
 
   it('trims to the requested local day when tado starts the report the evening before', async () => {
@@ -368,6 +405,7 @@ describe('get_heating_time', () => {
       queries.push(url.search);
       return runningTimes;
     });
+    tado.state.fixtures.set(ROOMS_PATH, homeRooms());
     const result = await call('get_heating_time', { from: '2026-12-01', to: '2026-12-02' });
     expect(result.isError).toBeFalsy();
     expect(queries).toEqual(['?from=2026-12-01&to=2026-12-02']);
@@ -389,6 +427,7 @@ describe('get_heating_time', () => {
       totalMinutes: 100,
       averageMinutesPerDay: 50,
     });
+    expect(result.structuredContent).not.toHaveProperty('incompleteRooms');
 
     const one = await call('get_heating_time', {
       roomId: ROOM,
@@ -403,12 +442,90 @@ describe('get_heating_time', () => {
       ],
       totalMinutes: 60,
     });
-    expect(tado.state.apiCalls).toBe(1);
+    // The running times and the room list, once each.
+    expect(tado.state.apiCalls).toBe(2);
     expect(audits(lines)[0]).toMatchObject({
       tool: 'get_heating_time',
-      details: { days: 2, tadoCalls: 1 },
+      details: { days: 2, incompleteRooms: 0, tadoCalls: 2 },
     });
     expectNoSecrets(lines, ['2026-12-01']);
+  });
+
+  /** `runningTimes` with ROOM left out of its second day, or of both. */
+  const without = (days: number) => ({
+    ...runningTimes,
+    runningTimes: runningTimes.runningTimes.map((entry, index) =>
+      index < 2 - days ? entry : { ...entry, zones: entry.zones.filter(({ id }) => id !== ROOM) },
+    ),
+  });
+  const range = { from: '2026-12-01', to: '2026-12-02' };
+
+  it('lists a room tado leaves out of some days', async () => {
+    const { call, tado, lines } = await connect();
+    tado.state.fixtures.set(MINDER_PATH, without(1));
+    tado.state.fixtures.set(ROOMS_PATH, homeRooms([ROOM]));
+    const result = await call('get_heating_time', range);
+    const content = result.structuredContent as Record<string, unknown>;
+    expect(content.incompleteRooms).toEqual([
+      { roomId: ROOM, name: 'Room A', offlineNow: true, noDataDates: ['2026-12-02'] },
+    ]);
+    expect(content.incompleteRoomsNote).toMatch(/unknown rather than 0/);
+
+    // One room: a day without data is null, and doesn't drag the average down.
+    const one = await call('get_heating_time', { ...range, roomId: ROOM });
+    expect(one.structuredContent).toMatchObject({
+      days: [
+        { date: '2026-12-01', minutes: 60 },
+        { date: '2026-12-02', minutes: null },
+      ],
+      totalMinutes: 60,
+      averageMinutesPerDay: 60,
+      incompleteRooms: [{ roomId: ROOM, noDataDates: ['2026-12-02'] }],
+    });
+    expectNoSecrets(lines, ['Room A']);
+  });
+
+  it('answers for a room tado leaves out of every day, instead of not found', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(MINDER_PATH, without(2));
+    tado.state.fixtures.set(ROOMS_PATH, homeRooms([ROOM]));
+    const all = await call('get_heating_time', range);
+    expect(all.structuredContent).toMatchObject({
+      incompleteRooms: [{ roomId: ROOM, noDataDates: ['2026-12-01', '2026-12-02'] }],
+    });
+    const one = await call('get_heating_time', { ...range, roomId: ROOM });
+    expect(one.isError).toBeFalsy();
+    expect(one.structuredContent).toMatchObject({
+      days: [{ minutes: null }, { minutes: null }],
+      totalMinutes: null,
+      averageMinutesPerDay: null,
+      incompleteRooms: [{ roomId: ROOM, offlineNow: true }],
+    });
+  });
+
+  it("flags today's minutes for a room that is offline now, but not past days", async () => {
+    const { call, tado } = await connect();
+    const today = todayIn('Europe/London');
+    tado.state.fixtures.set(ROOMS_PATH, homeRooms([ROOM]));
+    tado.state.fixtures.set(MINDER_PATH, runningTimes);
+    const past = await call('get_heating_time', range);
+    expect(past.structuredContent).not.toHaveProperty('incompleteRooms');
+    const now = await call('get_heating_time', { from: today, to: today });
+    expect(now.structuredContent).toMatchObject({
+      incompleteRooms: [{ roomId: ROOM, offlineNow: true, noDataDates: [] }],
+    });
+  });
+
+  it('still answers when the room list is unavailable, and says what it could not check', async () => {
+    const { call, tado } = await connect();
+    tado.state.fixtures.set(MINDER_PATH, without(1));
+    const result = await call('get_heating_time', range);
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      totalMinutes: 100,
+      incompleteRooms: [{ roomId: ROOM, name: null, noDataDates: ['2026-12-02'] }],
+      roomCheckNote: expect.stringMatching(/room list/) as string,
+    });
   });
 
   it('defaults to today', async () => {
@@ -438,6 +555,7 @@ describe('get_heating_time', () => {
   it('says so when the room is unknown, and maps tado errors', async () => {
     const { call, tado } = await connect();
     tado.state.fixtures.set(MINDER_PATH, runningTimes);
+    tado.state.fixtures.set(ROOMS_PATH, homeRooms());
     const unknown = await call('get_heating_time', {
       roomId: 99,
       from: '2026-12-01',

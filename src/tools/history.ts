@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import type { ToolContext } from '../mcp/context.js';
 import { id } from '../tado/api.js';
-import { TadoError } from '../tado/errors.js';
+import { isTadoError, TadoError } from '../tado/errors.js';
 import {
   addDays,
   checkDate,
@@ -12,6 +13,7 @@ import {
   todayIn,
 } from './dates.js';
 import { jsonResult, READ_ONLY, runTool } from './result.js';
+import { loadRooms } from './rooms.js';
 import { cached, freshness, homeIdInput, resolveHome, roomIdInput } from './shared.js';
 import type { ToolModule } from './types.js';
 
@@ -248,10 +250,16 @@ export function summariseDay(report: DayReport, date: string, timeZone: string) 
     events.push({ ...span, type });
   }
   let disconnectedMs = 0;
+  let connectedMs = 0;
   for (const raw of report.measuredData?.measuringDeviceConnected?.dataIntervals ?? []) {
     const span = clamp(raw, day);
-    if (span !== undefined && !raw.value) disconnectedMs += span.to - span.from;
+    if (span === undefined) continue;
+    if (raw.value) connectedMs += span.to - span.from;
+    else disconnectedMs += span.to - span.from;
   }
+  const offlineMinutes = minutes(disconnectedMs);
+  // tado reports no call for heat while the valve is offline, which isn't the same as no heating.
+  const heatingUnknown = disconnectedMs > 0 && connectedMs === 0 && heatingMs === 0;
 
   const summary = {
     temperature:
@@ -275,7 +283,7 @@ export function summariseDay(report: DayReport, date: string, timeZone: string) 
             hourly: hourly(humid, timeZone, Math.round),
           },
     heating: {
-      minutes: minutes(heatingMs),
+      minutes: heatingUnknown ? null : minutes(heatingMs),
       minutesByLevel: Object.fromEntries(
         Object.entries(byLevel).map(([level, ms]) => [level, minutes(ms)]),
       ),
@@ -288,37 +296,131 @@ export function summariseDay(report: DayReport, date: string, timeZone: string) 
       celsius: s.celsius,
     })),
     events: capped(events).map((e) => ({ from: time(e.from), to: end(e.to), type: e.type })),
-    sensorOfflineMinutes: minutes(disconnectedMs),
+    sensorOfflineMinutes: offlineMinutes,
+    ...(offlineMinutes === 0
+      ? {}
+      : {
+          sensorOfflineNote: heatingUnknown
+            ? "The room's valve or sensor was offline throughout, so its temperature, humidity " +
+              'and heating are unknown, not zero.'
+            : "The room's valve or sensor was offline for part of this day: temperature, " +
+              'humidity and heating only cover the time it was online.',
+        }),
     ...(truncated.value ? { truncated: true } : {}),
   };
   return { summary, counts: { points: temps.length + humid.length, periods: heating.length } };
 }
 
-/** Running times as minutes per day, optionally for one room only. */
-export function summariseRunningTimes(answer: RunningTimes, roomId: number | undefined) {
-  if (
-    roomId !== undefined &&
-    answer.runningTimes.length > 0 &&
-    !answer.runningTimes.some((entry) => entry.zones.some((zone) => zone.id === roomId))
-  ) {
-    throw new TadoError('not_found', 'No such room');
-  }
-  const days = answer.runningTimes.map((entry) => {
-    const rooms = entry.zones
-      .filter((zone) => roomId === undefined || zone.id === roomId)
-      .map((zone) => ({ roomId: zone.id, minutes: Math.round(zone.runningTimeInSeconds / 60) }));
+interface KnownRooms {
+  /** Every room in the home, or undefined when tado couldn't be asked. */
+  rooms?: { id: number; name: string | null; offline: boolean | undefined }[];
+  /** Why `rooms` is missing. */
+  error?: TadoError;
+}
+
+/**
+ * The home's rooms, to notice the ones running times leave out. The running times are still worth
+ * having without it, so a failure is passed on rather than thrown.
+ */
+async function knownRooms(
+  context: ToolContext,
+  homeId: number,
+): Promise<KnownRooms & { tadoCalls: number }> {
+  try {
+    const result = await loadRooms(context, homeId);
     return {
-      date: entry.startTime.slice(0, 10),
-      ...(roomId === undefined
-        ? { minutes: Math.round(entry.runningTimeInSeconds / 60), rooms }
-        : { minutes: rooms[0]?.minutes ?? 0 }),
+      rooms: result.value.map((room) => ({
+        id: room.id,
+        name: room.name ?? null,
+        // An old answer can't say whether the room is offline now.
+        offline: result.stale ? undefined : room.connection?.state !== 'CONNECTED',
+      })),
+      tadoCalls: result.fromCache ? 0 : 1,
     };
-  });
-  const total = days.reduce((sum, day) => sum + day.minutes, 0);
+  } catch (error) {
+    if (!isTadoError(error)) throw error;
+    // A quota refusal may not have reached tado; count it, as an upper bound.
+    return { error, tadoCalls: 1 };
+  }
+}
+
+/**
+ * Running times as minutes per day, optionally for one room only. tado silently drops a room from
+ * the days its valve was offline, so those rooms and days are listed in `incompleteRooms`.
+ */
+export function summariseRunningTimes(
+  answer: RunningTimes,
+  roomId: number | undefined,
+  known: KnownRooms & { includesToday: boolean },
+) {
+  const entries = answer.runningTimes.map((entry) => ({
+    date: entry.startTime.slice(0, 10),
+    homeMinutes: Math.round(entry.runningTimeInSeconds / 60),
+    rooms: new Map(
+      entry.zones.map((zone) => [zone.id, Math.round(zone.runningTimeInSeconds / 60)]),
+    ),
+  }));
+  const reported = new Set(entries.flatMap((entry) => [...entry.rooms.keys()]));
+  if (roomId !== undefined && entries.length > 0 && !reported.has(roomId)) {
+    if (known.error !== undefined) throw known.error;
+    if (!known.rooms?.some((room) => room.id === roomId)) {
+      throw new TadoError('not_found', 'No such room');
+    }
+  }
+
+  const days = entries.map(({ date, homeMinutes, rooms }) =>
+    roomId === undefined
+      ? {
+          date,
+          minutes: homeMinutes,
+          rooms: [...rooms].map(([id, minutes]) => ({ roomId: id, minutes })),
+        }
+      : { date, minutes: rooms.get(roomId) ?? null },
+  );
+  const counted = days.flatMap((day) => (day.minutes === null ? [] : [day.minutes]));
+  const total = counted.reduce((sum, minutes) => sum + minutes, 0);
+  const noData = days.length > 0 && counted.length === 0;
+
+  const candidates =
+    known.rooms ?? [...reported].map((id) => ({ id, name: null, offline: undefined }));
+  const incompleteRooms = candidates
+    .filter((room) => entries.length > 0 && (roomId === undefined || room.id === roomId))
+    .map((room) => ({
+      roomId: room.id,
+      name: room.name,
+      ...(room.offline === undefined ? {} : { offlineNow: room.offline }),
+      noDataDates: entries.filter((entry) => !entry.rooms.has(room.id)).map((entry) => entry.date),
+    }))
+    // Today's minutes for a room that is offline now are incomplete even if tado lists it.
+    .filter(
+      (room) => room.noDataDates.length > 0 || (known.includesToday && room.offlineNow === true),
+    );
+
   return {
     days,
-    totalMinutes: total,
-    averageMinutesPerDay: days.length === 0 ? 0 : Math.round(total / days.length),
+    totalMinutes: noData ? null : total,
+    averageMinutesPerDay: noData
+      ? null
+      : counted.length === 0
+        ? 0
+        : Math.round(total / counted.length),
+    ...(incompleteRooms.length === 0
+      ? {}
+      : {
+          incompleteRooms,
+          incompleteRoomsNote:
+            'tado has no heating time for these rooms on noDataDates, usually because the valve ' +
+            'was offline, so it is unknown rather than 0 and is missing from the totals. A 0 ' +
+            'around those dates, or today for a room with offlineNow, can be the outage too: ' +
+            'get_room_history for that room and date shows when it was offline.',
+        }),
+    ...(known.rooms !== undefined || entries.length === 0
+      ? {}
+      : {
+          roomCheckNote:
+            "The home's room list wasn't available, so a room missing from every day isn't " +
+            'pointed out here.',
+        }),
     ...(answer.lastUpdated === undefined ? {} : { tadoUpdatedAt: answer.lastUpdated }),
   };
 }
@@ -334,7 +436,8 @@ export const historyTools: ToolModule = {
         description:
           "One room's day: temperature and humidity (min, max, average and hourly averages), " +
           'when and how hard it called for heat, its setpoints, and events such as away, manual ' +
-          'control or open window. Times are local to the home. Costs 1 tado API call per room ' +
+          'control, open window or the valve being offline (heating minutes are null, meaning ' +
+          'unknown, when it was offline throughout). Times are local to the home. Costs 1 tado API call per room ' +
           'and day (past days are cached for a month). Call it for one room at a time; for ' +
           'heating time across every room use get_heating_time.',
         inputSchema: z.object({
@@ -382,7 +485,9 @@ export const historyTools: ToolModule = {
         description:
           'How many minutes the heating ran each day, for the whole home and for each room ' +
           '(roomId as in list_rooms), over a range of up to 31 days. Pass roomId for one room ' +
-          'only. Costs 1 tado API call for the whole range, however many rooms.',
+          'only. Rooms tado has no data for, usually because the valve was offline, are listed ' +
+          'in incompleteRooms with the dates: that means unknown, not 0. Costs 1 tado API call ' +
+          'for the whole range, however many rooms, plus 1 if the room list is not cached.',
         inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput.optional(),
@@ -421,7 +526,11 @@ export const historyTools: ToolModule = {
             `runningTimes:${home.id}:${first}:${last}`,
             async () => parse(RunningTimes, await context.tado.get('minder', path)),
           );
-          const summary = summariseRunningTimes(result.value, roomId);
+          const known = await knownRooms(context, home.id);
+          const summary = summariseRunningTimes(result.value, roomId, {
+            ...known,
+            includesToday: last === today,
+          });
           return jsonResult(
             {
               homeId: home.id,
@@ -432,7 +541,11 @@ export const historyTools: ToolModule = {
               ...summary,
               ...freshness(result),
             },
-            { days: summary.days.length, tadoCalls: result.fromCache ? 0 : 1 },
+            {
+              days: summary.days.length,
+              incompleteRooms: summary.incompleteRooms?.length ?? 0,
+              tadoCalls: (result.fromCache ? 0 : 1) + known.tadoCalls,
+            },
           );
         }),
     );
