@@ -109,7 +109,7 @@ Full notes, endpoint by endpoint, in `docs/tado-api.md`. In short:
 src/index.ts          entry: loadConfig, logger, listen, graceful shutdown
 src/config.ts         env vars, validated with zod (PUBLIC_URL, OAUTH_TOKEN_KEY, SIGNIN_PASSPHRASE required)
 src/version.ts        SERVER_NAME, SERVER_VERSION (/healthz adds GIT_SHA as revision)
-src/http/app.ts       Express: /healthz, POST /mcp, request log, wiring
+src/http/app.ts       Express: /healthz, POST /mcp (2025 and 2026-07-28 protocols), request log, wiring
 src/audit/audit.ts    one audit line per tool call and sign-in event; annotate() carries details
 src/util/logger.ts    JSON-lines logger (stdout -> AppServiceConsoleLogs)
 src/auth/             middleware.ts (bearer only), rateLimiter.ts, callLimiter.ts, allowList.ts

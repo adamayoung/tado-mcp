@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
+import {
+  NodeStreamableHTTPServerTransport,
+  toNodeHandler,
+  toWebRequest,
+} from '@modelcontextprotocol/node';
+import {
+  createMcpHandler,
+  isLegacyRequest,
+  type McpServer,
+  type SdkLogger,
+} from '@modelcontextprotocol/server';
 import { hostHeaderValidation } from '@modelcontextprotocol/express';
 import express, {
   type ErrorRequestHandler,
@@ -135,18 +145,24 @@ export function createApp(config: Config, deps: AppDependencies): Express {
         client,
       };
 
-      // Stateless: a fresh server + transport per request, so tokens never outlive it.
-      const server = createMcpServer(context, toolModules, { limiter: callLimiter });
-      const transport = new NodeStreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      res.on('close', () => {
-        void transport.close();
-        void server.close();
-      });
+      // Stateless: a fresh server per request, so tokens never outlive it.
+      const newServer = () => createMcpServer(context, toolModules, { limiter: callLimiter });
 
       try {
+        if (!(await isLegacy(req))) {
+          await serveModern(newServer, requestLogger)(req, res, req.body);
+          return;
+        }
+
+        const server = newServer();
+        const transport = new NodeStreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+        });
+        res.on('close', () => {
+          void transport.close();
+          void server.close();
+        });
         await server.connect(transport);
         await transport.handleRequest(req, res, req.body);
       } catch (error) {
@@ -178,6 +194,32 @@ export function createApp(config: Config, deps: AppDependencies): Express {
   app.use(onError);
 
   return app;
+}
+
+/** True for a request in a 2025 protocol version, or with no JSON body (the transport refuses it). */
+async function isLegacy(req: Request): Promise<boolean> {
+  return req.body === undefined || (await isLegacyRequest(await toWebRequest(req, req.body)));
+}
+
+/**
+ * Serves one request on protocol 2026-07-28, where every request describes itself. 2025 clients
+ * keep the transport above instead of the SDK's built-in fallback, which would answer them with
+ * event streams rather than JSON.
+ */
+function serveModern(newServer: () => McpServer, logger: Logger) {
+  // The SDK's messages can quote headers and arguments, so log only what kind of error it was.
+  const onerror = (error: Error) => {
+    const code = 'code' in error ? error.code : undefined;
+    logger.warn('mcp request refused', {
+      errorName: error.name,
+      ...(typeof code === 'number' || typeof code === 'string' ? { code } : {}),
+    });
+  };
+  const sdkLogger: SdkLogger = { warn: () => logger.warn('mcp sdk warning') };
+  return toNodeHandler(
+    createMcpHandler(newServer, { legacy: 'reject', onerror, logger: sdkLogger }),
+    { onerror },
+  );
 }
 
 function httpStatusOf(error: unknown): number | undefined {

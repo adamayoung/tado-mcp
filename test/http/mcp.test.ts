@@ -1,6 +1,9 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../../src/config.js';
 import { createApp } from '../../src/http/app.js';
 import { TokenSealer } from '../../src/oauth/sealer.js';
@@ -38,7 +41,7 @@ function setup() {
         ...headers,
       })
       .send(body);
-  return { app, token, lines, post };
+  return { app, token, lines, post, tado };
 }
 
 const rpc = (method: string, params: Record<string, unknown> = {}) => ({
@@ -120,5 +123,117 @@ describe('MCP over HTTP: 2025 protocol versions', () => {
     const res = await post('{' as unknown as object, { 'Content-Type': 'application/json' });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe(-32700);
+  });
+});
+
+describe('MCP over HTTP: protocol 2026-07-28', () => {
+  const VERSION = '2026-07-28';
+  const cleanups: (() => Promise<unknown>)[] = [];
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  });
+
+  /** A real SDK client, over a real socket. Collects each response's content type. */
+  async function connect(mode: 'auto' | 'legacy' | { pin: string }) {
+    const s = setup();
+    const server = s.app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    cleanups.push(() => new Promise((resolve) => server.close(resolve)));
+    const types: (string | null)[] = [];
+    const client = new Client({ name: 'test', version: '0.0.0' }, { versionNegotiation: { mode } });
+    const { port } = server.address() as AddressInfo;
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${s.token}` } },
+        fetch: async (url, init) => {
+          const res = await fetch(url, init);
+          if (init?.method === 'POST' && res.status === 200) {
+            types.push(res.headers.get('content-type'));
+          }
+          return res;
+        },
+      }),
+    );
+    cleanups.push(() => client.close());
+    return { ...s, client, types };
+  }
+
+  const modern = (method: string, params: Record<string, unknown> = {}) =>
+    rpc(method, {
+      ...params,
+      _meta: {
+        'io.modelcontextprotocol/protocolVersion': VERSION,
+        'io.modelcontextprotocol/clientInfo': { name: 'test', version: '0.0.0' },
+        'io.modelcontextprotocol/clientCapabilities': {},
+      },
+    });
+  const headers = (method: string, name?: string) => ({
+    'MCP-Protocol-Version': VERSION,
+    'Mcp-Method': method,
+    ...(name === undefined ? {} : { 'Mcp-Name': name }),
+  });
+
+  it.each([
+    ['auto', VERSION],
+    [{ pin: VERSION }, VERSION],
+    ['legacy', '2025-11-25'],
+  ] as const)('serves a client that negotiates %j', async (mode, version) => {
+    const { client, types, lines, token } = await connect(mode);
+    expect(client.getNegotiatedProtocolVersion()).toBe(version);
+    expect(client.getInstructions()).toContain('list_homes');
+    expect((await client.listTools()).tools).toHaveLength(38);
+    const result = await client.callTool({ name: 'list_homes', arguments: {} });
+    expect(result.structuredContent).toMatchObject({ homes: [{ name: 'Home' }] });
+    expect(types.length).toBeGreaterThan(0);
+    for (const type of types) expect(type).toMatch(/^application\/json/);
+    expect(audits(lines)).toMatchObject([
+      { tool: 'list_homes', outcome: 'ok', client: { id: 'test-client' } },
+    ]);
+    expectNoSecrets(lines, [token]);
+  });
+
+  it('ends a subscription at once: the tool list never changes', async () => {
+    const { post } = setup();
+    const res = await post(
+      modern('subscriptions/listen', { notifications: { toolsListChanged: true } }),
+      headers('subscriptions/listen'),
+    );
+    expect(res.status).toBe(200);
+    expect(res.text).toContain('"resultType":"complete"');
+  });
+
+  it('needs a token, whatever the version', async () => {
+    const { app } = setup();
+    const res = await request(app)
+      .post('/mcp')
+      .set(headers('server/discover'))
+      .send(modern('server/discover'));
+    expect(res.status).toBe(401);
+    expect(res.headers['www-authenticate']).toContain('resource_metadata=');
+  });
+
+  it('refuses mismatched headers without logging their values', async () => {
+    const { post, lines } = setup();
+    const res = await post(
+      modern('tools/call', { name: 'list_homes', arguments: {} }),
+      headers('tools/call', 'private-value'),
+    );
+    expect(res.status).toBe(400);
+    expect(audits(lines)).toHaveLength(0);
+    expect(lines.join('\n')).toContain('mcp request refused');
+    expect(lines.join('\n')).not.toContain('private-value');
+  });
+
+  it('refuses a protocol version it does not know', async () => {
+    const { post } = setup();
+    const body = modern('tools/list');
+    (body.params._meta as Record<string, unknown>)['io.modelcontextprotocol/protocolVersion'] =
+      '2099-01-01';
+    const res = await post(body, {
+      ...headers('tools/list'),
+      'MCP-Protocol-Version': '2099-01-01',
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.data.supported).toContain(VERSION);
   });
 });
