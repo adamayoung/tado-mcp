@@ -337,13 +337,13 @@ export const historyTools: ToolModule = {
           'control or open window. Times are local to the home. Costs 1 tado API call per room ' +
           'and day (past days are cached for a month). Call it for one room at a time; for ' +
           'heating time across every room use get_heating_time.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput,
           date: dateInput(
             "The day, YYYY-MM-DD in the home's time zone. Defaults to today. Not in the future.",
           ).optional(),
-        },
+        }),
         annotations: READ_ONLY,
       },
       ({ homeId, roomId, date }) =>
@@ -383,7 +383,7 @@ export const historyTools: ToolModule = {
           'How many minutes the heating ran each day, for the whole home and for each room ' +
           '(roomId as in list_rooms), over a range of up to 31 days. Pass roomId for one room ' +
           'only. Costs 1 tado API call for the whole range, however many rooms.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput.optional(),
           from: dateInput(
@@ -392,7 +392,7 @@ export const historyTools: ToolModule = {
           to: dateInput(
             "Last day, YYYY-MM-DD in the home's time zone. Defaults to today.",
           ).optional(),
-        },
+        }),
         annotations: READ_ONLY,
       },
       ({ homeId, roomId, from, to }) =>

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { hostHeaderValidation } from '@modelcontextprotocol/sdk/server/middleware/hostHeaderValidation.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
+import { hostHeaderValidation } from '@modelcontextprotocol/express';
 import express, {
   type ErrorRequestHandler,
   type Express,
@@ -137,7 +137,7 @@ export function createApp(config: Config, deps: AppDependencies): Express {
 
       // Stateless: a fresh server + transport per request, so tokens never outlive it.
       const server = createMcpServer(context, toolModules, { limiter: callLimiter });
-      const transport = new StreamableHTTPServerTransport({
+      const transport = new NodeStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
       });

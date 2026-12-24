@@ -178,7 +178,7 @@ export const holidayTools: ToolModule = {
           'end) or unknown. While active, tado runs every room and the hot water on holiday ' +
           'settings (roomSettings, hotWaterSettings, as tado sends them). Needs a tado ' +
           'subscription (Auto-Assist). Costs at most one tado API call; answers are cached.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId }) =>
@@ -215,12 +215,12 @@ export const holidayTools: ToolModule = {
           'subscription (Auto-Assist). Answers the previous setting: pass it back to undo. ' +
           'Costs two tado calls, plus one to read the setting when it was not read in the last ' +
           '5 minutes.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           enabled: z.boolean().describe('true to turn holiday mode on, false to cancel it.'),
           start: dateTimeInput('starts'),
           end: dateTimeInput('ends'),
-        },
+        }),
         annotations: WRITE_DESTRUCTIVE,
       },
       ({ homeId, enabled, start, end }) =>

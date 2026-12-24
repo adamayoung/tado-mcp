@@ -108,7 +108,7 @@ export const hotWaterScheduleTools: ToolModule = {
           'when the water actually heated (tado X offers no hot water history); boosts and ' +
           'manual changes are not included, see get_hot_water_state. For room heating ' +
           'schedules use get_schedule. Cached for hours; costs at most one tado call.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId }) =>

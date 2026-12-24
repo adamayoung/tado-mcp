@@ -141,7 +141,7 @@ export const heatingControlTools: ToolModule = {
           'change; it can instead last a number of minutes, or until resumed with ' +
           'resume_schedule. Ask the user before calling. Returns the room as it was before, so ' +
           'the change can be undone. Costs two tado API calls.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput,
           temperatureCelsius: z
@@ -168,7 +168,7 @@ export const heatingControlTools: ToolModule = {
             .max(24 * 60)
             .optional()
             .describe('For until "timer": how long the override lasts, 5 to 1440 minutes.'),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, roomId, temperatureCelsius, off, until, durationMinutes }) =>
@@ -246,10 +246,10 @@ export const heatingControlTools: ToolModule = {
           "End manual overrides and boost so heating follows the schedule again: one room's, or " +
           'every room in the home when roomId is left out. Ask the user before calling. Returns ' +
           'the rooms as they were before. Costs two tado API calls.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput.optional().describe('Only this room. Leave out for every room.'),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, roomId }) =>
@@ -300,11 +300,11 @@ export const heatingControlTools: ToolModule = {
           'only allows turning it on after it has detected an open window in that room. This ' +
           'is not the open window detection setting. Ask the user before calling. Costs two ' +
           'tado API calls.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput,
           active: z.boolean().describe('true pauses heating for an open window; false ends it.'),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, roomId, active }) =>
@@ -358,7 +358,7 @@ export const heatingControlTools: ToolModule = {
           'boost. Ask the user before calling. resume_schedule without roomId ends it early, but ' +
           'also drops manual overrides: undo says how to put those back. ' +
           'Costs two tado API calls.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: WRITE,
       },
       ({ homeId }) =>
@@ -400,7 +400,7 @@ export const heatingControlTools: ToolModule = {
           'itself). Ask the user before calling. resume_schedule without roomId turns it back ' +
           'on, but also drops manual overrides: undo says how to put those back. Returns the ' +
           'rooms as they were before. Costs two tado API calls.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: WRITE_DESTRUCTIVE,
       },
       ({ homeId }) =>

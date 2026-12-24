@@ -1,4 +1,4 @@
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import type { ToolContext } from '../mcp/context.js';
 import { id, opaqueId, parse } from '../tado/api.js';
@@ -224,7 +224,7 @@ export const energyTools: ToolModule = {
           '(m3 for gas by volume, kWh), pricePerUnit (in the minor unit of the currency, e.g. ' +
           'pence or cents, per unit), startDate and endDate (YYYY-MM-DD; null when open-ended). ' +
           'Costs at most one tado API call; answers are cached.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId }) =>
@@ -250,7 +250,7 @@ export const energyTools: ToolModule = {
           'Ask the user before calling. Not idempotent: calling twice adds two tariffs. Answers ' +
           'the new tariffId when tado sends one; undo with delete_energy_tariff. Costs one tado ' +
           'API call.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           unit: z
             .enum(['m3', 'kWh'])
@@ -268,7 +268,7 @@ export const energyTools: ToolModule = {
             'Last day the tariff applies, YYYY-MM-DD, on or after startDate. Leave out for ' +
               'open-ended.',
           ).optional(),
-        },
+        }),
         annotations: WRITE_ADD,
       },
       ({ homeId, unit, pricePerUnit, startDate, endDate }) =>
@@ -330,10 +330,10 @@ export const energyTools: ToolModule = {
           `${ABOUT} Deletes one tariff. Ask the user before calling. Answers the deleted tariff ` +
           'as previous: pass it to add_energy_tariff to add it back (with a new tariffId). Costs ' +
           'one tado API call, plus one or two to read the tariffs when they are not cached.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           tariffId: z.string().min(1).max(64).describe('The tariffId from get_energy_tariffs.'),
-        },
+        }),
         annotations: WRITE_DESTRUCTIVE,
       },
       ({ homeId, tariffId }) =>
@@ -380,7 +380,7 @@ export const energyTools: ToolModule = {
           `${ABOUT} Lists the meter readings entered for the home, newest first: readingId, ` +
           'date (YYYY-MM-DD) and reading (the number on the meter, in its own unit). Costs at ' +
           'most one tado API call; answers are cached.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           limit: z
             .number()
@@ -389,7 +389,7 @@ export const energyTools: ToolModule = {
             .max(100)
             .optional()
             .describe('How many readings to return, newest first: 1 to 100, default 20.'),
-        },
+        }),
         annotations: READ_ONLY,
       },
       ({ homeId, limit }) =>
@@ -414,7 +414,7 @@ export const energyTools: ToolModule = {
           'meter on a date (today by default). Ask the user before calling. Not idempotent: ' +
           'calling twice adds two readings. Answers the new readingId when tado sends one; ' +
           'undo with delete_meter_reading. Costs one tado API call.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           reading: z
             .number()
@@ -426,7 +426,7 @@ export const energyTools: ToolModule = {
             "The day of the reading, YYYY-MM-DD in the home's time zone. Defaults to today. " +
               'Not in the future.',
           ).optional(),
-        },
+        }),
         annotations: WRITE_ADD,
       },
       ({ homeId, reading, date }) =>
@@ -475,10 +475,10 @@ export const energyTools: ToolModule = {
           'reading as previous: pass it to add_meter_reading to add it back (with a new ' +
           'readingId). Costs one tado API call, plus one or two to read the readings when they ' +
           'are not cached.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           readingId: z.string().min(1).max(64).describe('The readingId from get_meter_readings.'),
-        },
+        }),
         annotations: WRITE_DESTRUCTIVE,
       },
       ({ homeId, readingId }) =>

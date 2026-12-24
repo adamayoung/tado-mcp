@@ -281,7 +281,7 @@ export const roomTools: ToolModule = {
           'temperature it measures (measuredCelsius, °C, as of asOf), its temperature offset ' +
           '(offsetCelsius, °C) and child lock. Cached for hours, so usually costs no tado API ' +
           'calls. For live room temperatures use get_room_state.',
-        inputSchema: { homeId: homeIdInput },
+        inputSchema: z.object({ homeId: homeIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId }) =>
@@ -342,10 +342,10 @@ export const roomTools: ToolModule = {
           'a manual override or boost (and when that ends), open window, connection and the ' +
           'next schedule change. One tado call covers all rooms and is cached for a few ' +
           'minutes, so ask for all rooms rather than one at a time.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput.optional().describe('Only this room. Leave out for every room.'),
-        },
+        }),
         annotations: READ_ONLY,
       },
       ({ homeId, roomId }) =>
@@ -376,7 +376,7 @@ export const roomTools: ToolModule = {
           "One room's weekly heating schedule: for each day, the time blocks (HH:MM, end up to " +
           '24:00, in the home time zone) with power and target temperature (°C). Cached for ' +
           'hours; costs at most one tado call.',
-        inputSchema: { homeId: homeIdInput, roomId: roomIdInput },
+        inputSchema: z.object({ homeId: homeIdInput, roomId: roomIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId, roomId }) =>

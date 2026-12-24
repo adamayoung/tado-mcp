@@ -1,5 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import type { ToolContext } from '../../src/mcp/context.js';
 import { createMcpServer } from '../../src/mcp/server.js';
 import { TadoApi } from '../../src/tado/api.js';

@@ -1,8 +1,8 @@
-import { metadataHandler } from '@modelcontextprotocol/sdk/server/auth/handlers/metadata.js';
 import {
+  metadataHandler,
   createOAuthMetadata,
   mcpAuthRouter,
-} from '@modelcontextprotocol/sdk/server/auth/router.js';
+} from '@modelcontextprotocol/server-legacy/auth';
 import express, { type Request, type RequestHandler, type Response, Router } from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';

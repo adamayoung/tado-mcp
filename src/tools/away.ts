@@ -67,7 +67,7 @@ export const awayTools: ToolModule = {
           'to awayTemperatureCelsius (°C) while away; OFF turns its heating off while away. ' +
           'preheatingLevel is how early tado warms the room as someone heads home. Costs at most ' +
           'one tado API call per room; answers are cached.',
-        inputSchema: { homeId: homeIdInput, roomId: roomIdInput },
+        inputSchema: z.object({ homeId: homeIdInput, roomId: roomIdInput }),
         annotations: READ_ONLY,
       },
       ({ homeId, roomId }) =>
@@ -91,7 +91,7 @@ export const awayTools: ToolModule = {
           'it does not change the room now unless the home is away. The preheating level is ' +
           'kept as it is. Answers the previous setting: pass it back to undo. Costs one tado ' +
           'call, plus one to read the setting when it was not read in the last 5 minutes.',
-        inputSchema: {
+        inputSchema: z.object({
           homeId: homeIdInput,
           roomId: roomIdInput,
           mode: z
@@ -106,7 +106,7 @@ export const awayTools: ToolModule = {
               `Away °C, ${MIN_CELSIUS} to ${MAX_CELSIUS}, rounded to 0.1. Required when mode is ` +
                 'ON; leave out when OFF.',
             ),
-        },
+        }),
         annotations: WRITE,
       },
       ({ homeId, roomId, mode, temperatureCelsius }) =>

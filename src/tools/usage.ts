@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { jsonResult, READ_ONLY, runTool } from './result.js';
 import type { ToolModule } from './types.js';
 
@@ -14,7 +15,7 @@ export const usageTools: ToolModule = {
           'remaining and when it refills, as of the last tado call. Costs no tado API calls. ' +
           'tado allows 100 calls a day, or 20,000 with a tado subscription, shared by every app ' +
           'on the account.',
-        inputSchema: {},
+        inputSchema: z.object({}),
         annotations: READ_ONLY,
       },
       () =>
