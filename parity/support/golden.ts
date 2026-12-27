@@ -32,4 +32,18 @@ export const goldenPath = (file: string) => path.resolve(import.meta.dirname, '.
 const load = (file: string): unknown => JSON.parse(readFileSync(goldenPath(file), 'utf8'));
 
 export const goldenServer = () => load('server.json') as GoldenServer;
+
+/**
+ * Capabilities with `listChanged` spelled out. MCP makes it optional and absent means false: the
+ * TypeScript SDK sends the false, the Swift SDK leaves it out.
+ */
+export function explicitCapabilities(capabilities: unknown): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries((capabilities ?? {}) as Record<string, object>).map(([name, value]) => [
+      name,
+      name === 'tools' ? { listChanged: false, ...value } : value,
+    ]),
+  );
+}
+
 export const goldenTokens = () => load('tokens.json') as GoldenTokens;

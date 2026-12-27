@@ -17,6 +17,7 @@ live.
 | `docs/tools.md`                    | Tool catalogue: tado calls, cache kinds, undo for each write      |
 | `docs/deploy.md`                   | Azure resources, deploys, secrets, custom domain, logs            |
 | `parity/README.md`                 | Black-box tests that any server image (this or Swift) must pass   |
+| `swift/README.md`                  | The Swift port: layout, commands, what's ported, what isn't       |
 | `.claude/skills/add-mcp-tool`      | Adding or changing a tool (cache, quota, tests, docs)             |
 | `.claude/skills/live-test-tools`   | Testing tools against a real home after a deploy                  |
 | `.claude/skills/deploy-and-verify` | Following a merge through CI and Deploy to `/healthz`             |
@@ -147,6 +148,7 @@ test/                 mirrors src; test/fakeTado.ts fakes login, my, hops, minde
                       (connect, audits, expectNoSecrets); test/tools/fixtures.ts shared bodies
 parity/               black-box suite run against a server container, with golden tools/list and
                       tokens (own tsconfig and vitest configs; CI: parity.yml, on pull requests)
+swift/                the same server in Swift, in progress and not deployed (CI: swift.yml)
 infra/                main.bicep, setup.sh (create/update everything), custom-domain.sh
 .github/workflows/    ci.yml (CI), deploy.yml (Deploy, after CI on main), infra.yml (Bicep lint)
 ```

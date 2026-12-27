@@ -70,6 +70,7 @@ The key they're sealed with (`support/testKey.ts`) is public. Never use it on a 
 
 - A server may refuse odd spellings of loopback redirect URIs (`http://LOCALHOST/`) that the
   TypeScript one accepts. It may never accept one that a browser would take elsewhere.
+- A server may leave out `listChanged: false` in its tools capability: absent means the same.
 - `subscriptions/listen` may complete at once or be refused with 400, but not stay open.
 - The wording of OAuth error descriptions isn't checked, only the error codes.
 

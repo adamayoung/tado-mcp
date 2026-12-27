@@ -10,6 +10,7 @@ on:
       - 'parity/**'
       - 'test/**'
       - 'eslint.config.js'
+      - '.prettierignore'
       - 'docs/**'
       - '.claude/**'
       - '.github/workflows/**'

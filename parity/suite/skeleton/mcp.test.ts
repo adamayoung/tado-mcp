@@ -1,6 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { goldenServer, type GoldenTool } from '../../support/golden.js';
+import { explicitCapabilities, goldenServer, type GoldenTool } from '../../support/golden.js';
 import {
   account,
   callTool,
@@ -48,8 +48,8 @@ describe('2025 protocol versions', () => {
       protocolVersion: v,
       serverInfo: { name: golden.name },
       instructions: golden.instructions,
-      capabilities: golden.capabilities,
     });
+    expect(explicitCapabilities(res.body.result.capabilities)).toEqual(golden.capabilities);
   });
 
   it('acknowledges the initialized notification', async () => {
@@ -115,9 +115,9 @@ describe('Protocol 2026-07-28', () => {
     expect(discover.body.result).toMatchObject({
       supportedVersions: expect.arrayContaining([MODERN]) as string[],
       instructions: golden.instructions,
-      capabilities: golden.capabilities,
       resultType: 'complete',
     });
+    expect(explicitCapabilities(discover.body.result.capabilities)).toEqual(golden.capabilities);
     const list = await post(server, token, modern('tools/list'), modernHeaders('tools/list'));
     expect(list.headers['content-type']).toMatch(/^application\/json/);
     expectGolden(list.body.result.tools);
