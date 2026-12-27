@@ -8,7 +8,8 @@ description: Ship a merged tado-mcp change to Azure (CI then Deploy workflow), c
 Deploys are automatic: merging to `main` runs **CI**; when CI passes on a push to `main`,
 **Deploy** (`.github/workflows/deploy.yml`) builds `ghcr.io/<owner>/tado-mcp:<sha>`, points the web
 app at it and waits until `/healthz` reports that revision. Infrastructure (`infra/`) is never
-deployed by CI: see the `azure-ops` skill.
+deployed by CI: see the `azure-ops` skill. Merges that only touch `swift/`, `parity/`, `test/`, docs,
+`*.md`, `.claude/` or workflow files skip CI on `main`, so there is no deploy to wait for.
 
 ## Before merging
 
