@@ -17,10 +17,14 @@ public final class CapturedLogs: Sendable {
         Logger(label: "test") { _ in Handler(logs: self) }
     }
 
-    /// Lines that hold something no log may ever contain: the account's email or tado token, or
-    /// anything in `extra`.
+    /// Lines that hold something no log may ever contain: the account's email, tado's tokens and codes,
+    /// or anything in `extra`.
     public func leaks(_ extra: [String] = []) -> [String] {
-        lines.filter { line in ([FakeTado.email, FakeTado.accessToken] + extra).contains { line.contains($0) } }
+        lines.filter { line in
+            ([FakeTado.email, "tado-access-", "tado-refresh-", "device-code-", "ABC123"] + extra).contains {
+                line.contains($0)
+            }
+        }
     }
 
     private struct Handler: LogHandler {

@@ -12,9 +12,18 @@ public struct TadoAPI: Sendable {
     private let logger: Logger
 
     public init(transport: any TadoTransport, session: TadoSession, quota: QuotaTracker, logger: Logger) {
+        self.init(
+            transport: transport, accessToken: session.accessToken, account: session.accountKey, quota: quota,
+            logger: logger)
+    }
+
+    /// For signing in, before there's a session. `account` is the key the quota is tracked under.
+    public init(
+        transport: any TadoTransport, accessToken: Secret<String>, account: String, quota: QuotaTracker, logger: Logger
+    ) {
         self.transport = transport
-        self.accessToken = session.accessToken
-        self.account = session.accountKey
+        self.accessToken = accessToken
+        self.account = account
         self.quota = quota
         self.logger = logger
     }
@@ -149,7 +158,7 @@ public enum TadoPath {
     }
 }
 
-public struct Me: Decodable, Sendable {
+public struct Me: Decodable, Sendable, Redacted {
     public struct Home: Decodable, Sendable {
         public let id: Int
         public let name: String

@@ -8,7 +8,7 @@ on:
       # What the parity suite is made of, including the parts it borrows from the TypeScript side.
       - 'parity/**'
       - 'test/fakeTado.ts'
-      - 'src/oauth/sealer.ts'
+      - 'src/oauth/**'
       - 'package-lock.json'
       - '.github/workflows/swift.yml'
   # On main too, so pull requests find warm caches.
@@ -52,7 +52,10 @@ jobs:
       - name: Format and lint
         if: matrix.name == 'debug'
         run: swift format lint --strict --recursive Package.swift Sources Tests
-      - run: swift test --force-resolved-versions ${{ matrix.flags }}
+      # The path is worked out in the shell: github.workspace is the host's, not this container's.
+      - run: >-
+          TSAN_OPTIONS="suppressions=$PWD/tsan-suppressions.txt"
+          swift test --force-resolved-versions ${{ matrix.flags }}
 
   image:
     # Builds the image and holds it to the parity suite, as far as the port has got.
@@ -68,6 +71,14 @@ jobs:
           tags: tado-mcp:swift
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      # The TypeScript server too: signing in must carry over between the two, both ways.
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: tado-mcp:typescript
+          cache-from: type=gha,scope=typescript
+          cache-to: type=gha,mode=max,scope=typescript
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -76,6 +87,7 @@ jobs:
       - name: Parity suite
         env:
           PARITY_IMAGE: tado-mcp:swift
-          # Raise to `signin`, then `tools`, as each part is ported.
-          PARITY_SCOPE: skeleton
+          PARITY_PEER_IMAGE: tado-mcp:typescript
+          # Raise to `tools` once they're all ported.
+          PARITY_SCOPE: signin
         run: npx vitest run -c parity/vitest.config.ts

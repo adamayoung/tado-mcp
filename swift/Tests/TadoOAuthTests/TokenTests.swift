@@ -14,7 +14,19 @@ private struct GoldenTokens: Decodable {
         let payload: AnyJSON?
     }
 
+    struct Fingerprint: Decodable {
+        let value: String
+        let fingerprint: String
+    }
+
+    struct PKCE: Decodable {
+        let verifier: String
+        let challenge: String
+    }
+
     let key: String
+    let fingerprints: [Fingerprint]
+    let pkce: [PKCE]
     let valid: [Token]
     let invalid: [Token]
 
@@ -70,6 +82,27 @@ struct TokenSealerTests {
             let kind = try #require(TokenKind(rawValue: token.kind))
             #expect(sealer.open(kind, token.token, as: AnyJSON.self) == nil, "\(token.name)")
         }
+    }
+
+    @Test func `reads the TypeScript server's payloads as its own types`() throws {
+        for token in golden.valid {
+            let opens =
+                switch try #require(TokenKind(rawValue: token.kind)) {
+                case .client: sealer.open(.client, token.token, as: ClientPayload.self) != nil
+                case .request: sealer.open(.request, token.token, as: RequestPayload.self) != nil
+                case .device: sealer.open(.device, token.token, as: DevicePayload.self) != nil
+                case .code: sealer.open(.code, token.token, as: CodePayload.self)?.isComplete == true
+                case .access: sealer.open(.access, token.token, as: AccessPayload.self) != nil
+                case .refresh: sealer.open(.refresh, token.token, as: RefreshPayload.self)?.isComplete == true
+                }
+            #expect(opens, "\(token.name)")
+        }
+    }
+
+    @Test func `makes the same fingerprints and PKCE challenges`() {
+        #expect(!golden.fingerprints.isEmpty && !golden.pkce.isEmpty)
+        for example in golden.fingerprints { #expect(fingerprint(example.value) == example.fingerprint) }
+        for example in golden.pkce { #expect(digest(example.verifier) == example.challenge) }
     }
 
     @Test func `opens what it seals, differently each time`() throws {

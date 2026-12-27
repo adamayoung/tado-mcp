@@ -20,17 +20,16 @@ public struct AppDependencies: Sendable {
     }
 }
 
-/// The whole HTTP app: `/healthz` and `/mcp`.
-///
-/// Phase 2 adds sign-in here: OAuth routes that seal an `AccessPayload` with this same sealer. Until
-/// then the only way in is an access token issued by the TypeScript server under the same key.
+/// The whole HTTP app: `/healthz`, sign-in and `/mcp`.
 public func buildApp(_ config: Config, _ dependencies: AppDependencies) async throws -> some ApplicationProtocol {
     let logger = dependencies.logger
-    let tokens = AccessTokens(sealer: try TokenSealer(key: config.oauth.tokenKey), now: dependencies.clock)
+    let sealer = try TokenSealer(key: config.oauth.tokenKey)
+    let tokens = AccessTokens(sealer: sealer, now: dependencies.clock)
+    let quota = QuotaTracker(now: dependencies.clock)
     let registry = ToolRegistry(
         transport: dependencies.transport,
         cache: TadoCache(now: dependencies.clock),
-        quota: QuotaTracker(now: dependencies.clock),
+        quota: quota,
         limiter: ToolCallLimiter(
             windows: [
                 .init(limit: config.callsPerMinute, seconds: 60), .init(limit: config.callsPerHour, seconds: 3600),
@@ -48,6 +47,7 @@ public func buildApp(_ config: Config, _ dependencies: AppDependencies) async th
         if let revision = config.revision { body.append(.init("revision", .string(revision))) }
         return .json(.ok, .object(body))
     }
+    OAuthRoutes(config: config, sealer: sealer, quota: quota, dependencies: dependencies).add(to: router)
     MCPRoute(config: config, tokens: tokens, mcp: mcp, logger: logger).add(to: router)
 
     // The framework's own lines (starting, connections) aren't in our format; keep its problems.

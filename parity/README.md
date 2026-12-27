@@ -28,7 +28,6 @@ To test the Swift server as it grows, and later the cutover and the rollback:
 
 ```sh
 docker build -t tado-mcp:swift swift/
-PARITY_IMAGE=tado-mcp:swift PARITY_SCOPE=skeleton npx vitest run -c parity/vitest.config.ts
 PARITY_IMAGE=tado-mcp:swift PARITY_PEER_IMAGE=tado-mcp:local PARITY_SCOPE=signin \
   npx vitest run -c parity/vitest.config.ts
 ```

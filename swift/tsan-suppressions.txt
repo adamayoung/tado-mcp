@@ -1,0 +1,9 @@
+# Reports from inside NIO, about 1 run in 12, where the synchronisation happens in the Swift runtime,
+# which isn't built for the thread sanitizer. None of our code runs under these two functions, so
+# neither line can hide a race of ours. Don't add any that could: fix the race, or if the lock is a
+# `Mutex`, use NIO's instead (see README.md).
+
+# Resuming a task that awaits a future: EventLoopFuture.get()
+race:s7NIOCore15EventLoopFutureC3get
+# Reusing a receive buffer once its reference count says nobody else holds it.
+race:NIOPooledRecvBufferAllocator
