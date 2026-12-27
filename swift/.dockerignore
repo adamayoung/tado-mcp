@@ -1,0 +1,8 @@
+.build
+.swiftpm
+Tests
+*.md
+.gitignore
+Dockerfile
+.dockerignore
+.env*

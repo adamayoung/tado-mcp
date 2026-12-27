@@ -1,0 +1,81 @@
+name: Swift
+
+# The Swift port in swift/. Never leads to a deploy: Deploy follows the CI workflow only.
+on:
+  pull_request:
+    paths: &paths
+      - 'swift/**'
+      # What the parity suite is made of, including the parts it borrows from the TypeScript side.
+      - 'parity/**'
+      - 'test/fakeTado.ts'
+      - 'src/oauth/sealer.ts'
+      - 'package-lock.json'
+      - '.github/workflows/swift.yml'
+  # On main too, so pull requests find warm caches.
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swift-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: swift:6.4.4-noble
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: debug
+            flags: ''
+          # The shared state (quota, cache, limiters) must stay free of data races.
+          - name: thread-sanitizer
+            flags: --sanitize=thread
+    name: test (${{ matrix.name }})
+    defaults:
+      run:
+        working-directory: swift
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v6
+        with:
+          path: swift/.build
+          # Dependencies are nearly all of the build time, so one cache per set of them is enough.
+          key: swift-${{ matrix.name }}-6.4.4-${{ hashFiles('swift/Package.swift', 'swift/Package.resolved') }}
+      - name: Format and lint
+        if: matrix.name == 'debug'
+        run: swift format lint --strict --recursive Package.swift Sources Tests
+      - run: swift test --force-resolved-versions ${{ matrix.flags }}
+
+  image:
+    # Builds the image and holds it to the parity suite, as far as the port has got.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: swift
+          load: true
+          tags: tado-mcp:swift
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Parity suite
+        env:
+          PARITY_IMAGE: tado-mcp:swift
+          # Raise to `signin`, then `tools`, as each part is ported.
+          PARITY_SCOPE: skeleton
+        run: npx vitest run -c parity/vitest.config.ts
