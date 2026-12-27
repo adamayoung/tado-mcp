@@ -24,7 +24,7 @@ export default tseslint.config(
   },
   {
     // supertest response bodies are `any`; asserting on them is the point of the tests.
-    files: ['test/**/*.ts'],
+    files: ['test/**/*.ts', 'parity/**/*.ts'],
     rules: {
       '@typescript-eslint/no-unsafe-member-access': 'off',
       '@typescript-eslint/no-unsafe-call': 'off',
