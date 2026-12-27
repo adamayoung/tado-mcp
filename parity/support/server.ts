@@ -17,7 +17,10 @@ export class Server {
     this.url = url;
   }
 
-  static async start(env: Record<string, string> = {}, image = inject('image')): Promise<Server> {
+  static async start(
+    env: Record<string, string> = {},
+    which: 'image' | 'peer' = 'image',
+  ): Promise<Server> {
     started += 1;
     const network = inject('network');
     const name = `${network}-${process.pid}-${started}`;
@@ -42,7 +45,7 @@ export class Server {
       ...['run', '-d', '--name', name, '--network', network, '-p', '127.0.0.1::3000'],
       ...['-v', `${ca}:/parity/ca.pem:ro`, '-v', `${ca}:/etc/ssl/certs/ca-certificates.crt:ro`],
       ...Object.entries(settings).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
-      image,
+      inject(which === 'image' ? 'image' : 'peerImage'),
     );
     try {
       const url = await publishedUrl(name, 3000);

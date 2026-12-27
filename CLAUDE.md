@@ -16,6 +16,7 @@ live.
 | `docs/tado-api.md`                 | tado hosts, endpoints per tool, what's verified live, quirks      |
 | `docs/tools.md`                    | Tool catalogue: tado calls, cache kinds, undo for each write      |
 | `docs/deploy.md`                   | Azure resources, deploys, secrets, custom domain, logs            |
+| `parity/README.md`                 | Black-box tests that any server image (this or Swift) must pass   |
 | `.claude/skills/add-mcp-tool`      | Adding or changing a tool (cache, quota, tests, docs)             |
 | `.claude/skills/live-test-tools`   | Testing tools against a real home after a deploy                  |
 | `.claude/skills/deploy-and-verify` | Following a merge through CI and Deploy to `/healthz`             |
@@ -30,6 +31,7 @@ npm test             # vitest only; `npx vitest run test/oauth` for one area
 npm run format       # prettier --write (format:check fails otherwise)
 npm run dev          # tsx watch src/index.ts, listens on 0.0.0.0:3000
 npm run build        # tsc -> dist/ (src only)
+npx tsx parity/golden/generate.ts   # after changing a tool: refresh the golden tools/list
 ```
 
 CI (`.github/workflows/ci.yml`, workflow name `CI`) runs the same steps plus `npm run build` on
@@ -143,6 +145,8 @@ test/                 mirrors src; test/fakeTado.ts fakes login, my, hops, minde
                       state.writes and answer 204 unless a `"<METHOD> <host> <path>"` fixture
                       says otherwise); test/tools/harness.ts connects an MCP client
                       (connect, audits, expectNoSecrets); test/tools/fixtures.ts shared bodies
+parity/               black-box suite run against a server container, with golden tools/list and
+                      tokens (own tsconfig and vitest configs; CI: parity.yml, on pull requests)
 infra/                main.bicep, setup.sh (create/update everything), custom-domain.sh
 .github/workflows/    ci.yml (CI), deploy.yml (Deploy, after CI on main), infra.yml (Bicep lint)
 ```
