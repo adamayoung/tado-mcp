@@ -1,0 +1,1211 @@
+{
+  "name": "tado-mcp",
+  "instructions": "Access to the caller's tado X smart heating: homes, rooms, temperatures, Energy IQ tariffs and meter readings, and the tado API quota. Start with list_homes to get homeIds. Temperatures are in degrees Celsius and times are ISO 8601. tado limits each account's API calls per day, so answers may come from a short-lived cache; each result says how fresh it is. get_api_usage shows the quota left.",
+  "capabilities": { "tools": { "listChanged": false } },
+  "tools": [
+    {
+      "name": "list_homes",
+      "title": "List homes",
+      "description": "List the tado X homes on the account, each with a homeId for the other tools, its name and time zone. Costs no tado API calls. Call this first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "list_rooms",
+      "title": "List rooms",
+      "description": "List the rooms in a home, each with a roomId for the other tools, its name and its devices, plus devices not in a room such as the bridge. Each device has its serialNumber (the id set_temperature_offset and set_child_lock take), model, connected or not, battery state, firmware, and for valves and sensors the temperature it measures (measuredCelsius, °C, as of asOf; an offline device has lastKnownCelsius instead, which may be days old), its temperature offset (offsetCelsius, °C) and child lock. Cached for hours, so usually costs no tado API calls. For live room temperatures use get_room_state.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_room_state",
+      "title": "Get room state",
+      "description": "Live state of every room in a home, or of one room: current temperature (°C), humidity (%), target setting, heating power (%), whether it follows the schedule or a manual override or boost (and when that ends), open window, connection and the next schedule change. A room whose valve is offline (connected false) has no current readings, only lastKnown ones that may be days old. One tado call covers all rooms and is cached for a few minutes, so ask for all rooms rather than one at a time.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "description": "Only this room. Leave out for every room.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_schedule",
+      "title": "Get room schedule",
+      "description": "One room's weekly heating schedule: for each day, the time blocks (HH:MM, end up to 24:00, in the home time zone) with power and target temperature (°C). Cached for hours; costs at most one tado call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The roomId from list_rooms or get_room_state."
+          }
+        },
+        "required": ["roomId"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_room_history",
+      "title": "Get room history for a day",
+      "description": "One room's day: temperature and humidity (min, max, average and hourly averages), when and how hard it called for heat, its setpoints, and events such as away, manual control, open window or the valve being offline (heating minutes are null, meaning unknown, when it was offline throughout). Times are local to the home. Costs 1 tado API call per room and day (past days are cached for a month). Call it for one room at a time; for heating time across every room use get_heating_time.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The roomId from list_rooms or get_room_state."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "The day, YYYY-MM-DD in the home's time zone. Defaults to today. Not in the future."
+          }
+        },
+        "required": ["roomId"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_heating_time",
+      "title": "Get heating running time",
+      "description": "How many minutes the heating ran each day, for the whole home and for each room (roomId and name as in list_rooms), over a range of up to 31 days. Pass roomId for one room only. Rooms tado has no data for, usually because the valve was offline, are listed in incompleteRooms with the dates: that means unknown, not 0. Costs 1 tado API call for the whole range, however many rooms, plus 1 if the room list is not cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The roomId from list_rooms or get_room_state."
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day, YYYY-MM-DD in the home's time zone. Defaults to `to` (or today)."
+          },
+          "to": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day, YYYY-MM-DD in the home's time zone. Defaults to today."
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_weather",
+      "title": "Get outside weather",
+      "description": "The weather at the home's location as tado sees it: outside temperature (°C), solar intensity (%) and the condition (e.g. SUN, CLOUDY_PARTLY, RAIN, NIGHT_CLEAR). Costs at most one tado API call; answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_air_comfort",
+      "title": "Get indoor air comfort",
+      "description": "tado's air comfort view of the home: how fresh the air is (e.g. FRESH, FAIR, STALE), when a window was last opened, and for each room whether it is COLD, COMFY, WARM or HOT and DRY, COMFY or HUMID (null when tado has no reading, usually because the valve is offline). Rooms are by roomId (list_rooms has their names). Costs at most one tado API call; answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_presence",
+      "title": "Get home presence",
+      "description": "Whether tado thinks the home is occupied (HOME or AWAY), and whether that is decided automatically by geofencing or set by hand (always by hand without a tado subscription). With includePhones (the default), also each phone on the home's tado account: its name as set in tado, whether location tracking is on, and whether it is at home. No locations. Costs at most two tado API calls (one without phones); answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "includePhones": {
+            "description": "Also list the phones tado tracks and which are at home. Default true.",
+            "type": "boolean"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_hot_water_state",
+      "title": "Get hot water state",
+      "description": "Whether the hot water is on or off and why (following the schedule, boosted, or set by hand), the target temperature when tado knows it, and when the state next changes. Says so when tado does not control hot water in this home. Costs at most one tado API call; answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_hot_water_schedule",
+      "title": "Get hot water schedule",
+      "description": "The hot water's weekly schedule: for each day, the ON/OFF time blocks (HH:MM, end up to 24:00, in the home time zone), the periods it is on, how many times it comes on and for how many minutes, plus weekly totals. This is the plan, not a record of when the water actually heated (tado X offers no hot water history); boosts and manual changes are not included, see get_hot_water_state. For room heating schedules use get_schedule. Cached for hours; costs at most one tado call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_room_temperature",
+      "title": "Set room temperature",
+      "description": "Set one room to a target temperature (5 to 30 °C, in 0.1 steps) or turn its heating off, overriding the schedule. By default the override ends at the next scheduled change; it can instead last a number of minutes, or until resumed with resume_schedule. Ask the user before calling. Returns the room as it was before, so the change can be undone. Costs two tado API calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The roomId from list_rooms or get_room_state."
+          },
+          "temperatureCelsius": {
+            "description": "Target temperature in °C, 5 to 30. Leave out when off is true.",
+            "type": "number",
+            "minimum": 5,
+            "maximum": 30
+          },
+          "off": {
+            "description": "Turn the room's heating off instead of setting a temperature.",
+            "type": "boolean"
+          },
+          "until": {
+            "description": "When the override ends: at the next schedule change (default), after durationMinutes, or only when resumed.",
+            "type": "string",
+            "enum": ["next_schedule_change", "timer", "until_resumed"]
+          },
+          "durationMinutes": {
+            "description": "For until \"timer\": how long the override lasts, 5 to 1440 minutes.",
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440
+          }
+        },
+        "required": ["roomId"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "resume_schedule",
+      "title": "Resume schedule",
+      "description": "End manual overrides and boost so heating follows the schedule again: one room's, or every room in the home when roomId is left out. Ask the user before calling. Returns the rooms as they were before. Costs two tado API calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "description": "Only this room. Leave out for every room.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_open_window",
+      "title": "Set open window mode",
+      "description": "Turn a room's open window mode on (heating pauses) or off (heating resumes). tado only allows turning it on after it has detected an open window in that room; the tool reads the room back and says when it did not take effect. This is not the open window detection setting. Ask the user before calling. Costs three tado API calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The roomId from list_rooms or get_room_state."
+          },
+          "active": {
+            "type": "boolean",
+            "description": "true pauses heating for an open window; false ends it."
+          }
+        },
+        "required": ["roomId", "active"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "boost_heating",
+      "title": "Boost heating",
+      "description": "Boost every room in the home to full heat for 30 minutes; tado X has no single-room boost. Ask the user before calling. resume_schedule without roomId ends it early, but also drops manual overrides: undo says how to put those back. Costs two tado API calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "turn_off_heating",
+      "title": "Turn off all heating",
+      "description": "Turn the heating off in every room of the home until resumed (it does not end by itself). Ask the user before calling. resume_schedule without roomId turns it back on, but also drops manual overrides: undo says how to put those back. Returns the rooms as they were before. Costs two tado API calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_presence",
+      "title": "Set home presence",
+      "description": "Set the home to HOME or AWAY by hand (tado heats as if someone is in, or switches to away temperatures), or back to auto, where geofencing on the phones decides. A manual setting stays until it is set again or set back to auto. Auto needs a tado subscription (Auto-Assist). Returns the previous presence and mode so the change can be undone. Costs two tado API calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["home", "away", "auto"],
+            "description": "home or away to set presence by hand; auto to hand back to geofencing."
+          }
+        },
+        "required": ["mode"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_hot_water",
+      "title": "Control hot water",
+      "description": "Control the hot water. boost turns it on for 60 minutes, then it returns to the schedule; stop_boost ends a boost early and returns to the schedule. setpoint sets the target temperature by hand (setpointCelsius, within the range get_hot_water_state reports, else 30-65 °C) until the schedule is resumed. resume_schedule goes back to the schedule. Returns the previous state so the change can be undone. Costs two tado API calls.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "action": {
+            "type": "string",
+            "enum": ["boost", "stop_boost", "setpoint", "resume_schedule"],
+            "description": "boost, stop_boost, setpoint (needs setpointCelsius) or resume_schedule."
+          },
+          "setpointCelsius": {
+            "description": "Target water temperature in °C, for action setpoint only.",
+            "type": "number",
+            "minimum": 10,
+            "maximum": 80
+          }
+        },
+        "required": ["action"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_schedule",
+      "title": "Set room schedule for a day",
+      "description": "Replace one day of one room's weekly heating schedule. Pass every block for the day, sorted, from 00:00 to 24:00 with no gaps or overlaps (1 to 20 blocks); ON blocks need a target °C (5 to 30). This replaces the whole day: call get_schedule first and change only what the user asked for. Answers previousBlocks, the day as it was, in the same shape: pass them back to undo. Costs one tado call, plus one to read the schedule when it was not read in the last 5 minutes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The roomId from list_rooms or get_room_state."
+          },
+          "day": {
+            "type": "string",
+            "enum": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"],
+            "description": "The weekday to replace."
+          },
+          "blocks": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string",
+                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                  "description": "Start time, HH:MM in the home time zone. The first block starts at 00:00."
+                },
+                "end": {
+                  "type": "string",
+                  "pattern": "^(([01]\\d|2[0-3]):[0-5]\\d|24:00)$",
+                  "description": "End time, HH:MM, or 24:00 for the end of the day. Each block ends where the next starts."
+                },
+                "power": {
+                  "type": "string",
+                  "enum": ["ON", "OFF"],
+                  "description": "ON heats to temperatureCelsius; OFF means no heating."
+                },
+                "temperatureCelsius": {
+                  "description": "Target °C, 5 to 30 in 0.1 steps. Required when power is ON; leave out when OFF.",
+                  "type": "number",
+                  "minimum": 5,
+                  "maximum": 30
+                }
+              },
+              "required": ["start", "end", "power"]
+            },
+            "description": "The whole day, in order, from 00:00 to 24:00."
+          }
+        },
+        "required": ["roomId", "day", "blocks"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_hot_water_schedule",
+      "title": "Set hot water schedule for a day",
+      "description": "Replace one day of the hot water's weekly ON/OFF schedule. Ask the user before calling. Pass every block for the day, sorted, from 00:00 to 24:00 with no gaps or overlaps (1 to 20 blocks), each ON or OFF. This replaces the whole day: call get_hot_water_schedule first and change only what the user asked for. Answers previousBlocks, the day as it was, in the same shape: pass them back to undo. For a one-off change use set_hot_water instead. Costs one tado call, plus one to read the schedule when it was not read in the last 5 minutes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "day": {
+            "type": "string",
+            "enum": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"],
+            "description": "The weekday to replace."
+          },
+          "blocks": {
+            "minItems": 1,
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "string",
+                  "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                  "description": "Start time, HH:MM in the home time zone. The first block starts at 00:00."
+                },
+                "end": {
+                  "type": "string",
+                  "pattern": "^(([01]\\d|2[0-3]):[0-5]\\d|24:00)$",
+                  "description": "End time, HH:MM, or 24:00 for the end of the day. Each block ends where the next starts."
+                },
+                "power": {
+                  "type": "string",
+                  "enum": ["ON", "OFF"],
+                  "description": "ON heats the hot water; OFF leaves it off."
+                }
+              },
+              "required": ["start", "end", "power"]
+            },
+            "description": "The whole day, in order, from 00:00 to 24:00."
+          }
+        },
+        "required": ["day", "blocks"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_away_temperature",
+      "title": "Get room away temperature",
+      "description": "One room's away setting: what it does while nobody is home. mode ON heats the room to awayTemperatureCelsius (°C) while away; OFF turns its heating off while away. preheatingLevel is how early tado warms the room as someone heads home. Costs at most one tado API call per room; answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The roomId from list_rooms or get_room_state."
+          }
+        },
+        "required": ["roomId"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_away_temperature",
+      "title": "Set room away temperature",
+      "description": "Change one room's away setting: the temperature it is kept at while nobody is home, or no heating while away. Ask the user before calling. It stays until changed again; it does not change the room now unless the home is away. The preheating level is kept as it is. Answers the previous setting: pass it back to undo. Costs one tado call, plus one to read the setting when it was not read in the last 5 minutes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The roomId from list_rooms or get_room_state."
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["ON", "OFF"],
+            "description": "ON keeps the room at temperatureCelsius while away; OFF means no heating."
+          },
+          "temperatureCelsius": {
+            "description": "Away °C, 5 to 25, rounded to 0.1. Required when mode is ON; leave out when OFF.",
+            "type": "number",
+            "minimum": 5,
+            "maximum": 25
+          }
+        },
+        "required": ["roomId", "mode"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_temperature_offset",
+      "title": "Set device temperature offset",
+      "description": "Correct a radiator valve's or temperature sensor's reading by an offset in °C: the device reports what it measures plus the offset, and the room heats to that. Use a negative offset when the device reads higher than a trusted thermometer. Ask the user before calling. It stays until changed again. Get serialNumber, the measured temperature and the current offset from list_rooms. Answers the previous offset: pass it back to undo. Costs one tado call, plus one to read the devices when they were not read in the last 5 minutes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "serialNumber": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 32,
+            "pattern": "^[A-Z0-9]+$",
+            "description": "The device serialNumber from list_rooms, e.g. VA followed by digits."
+          },
+          "offsetCelsius": {
+            "type": "number",
+            "minimum": -9.9,
+            "maximum": 9.9,
+            "description": "Offset °C, -9.9 to 9.9, rounded to 0.1. 0 removes the correction."
+          }
+        },
+        "required": ["serialNumber", "offsetCelsius"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_child_lock",
+      "title": "Set device child lock",
+      "description": "Turn a radiator valve's child lock on or off. While on, the valve's own buttons do nothing; the app and the other tools still work. Ask the user before calling. It stays until changed again. Get serialNumber and the current lock from list_rooms. Answers the previous lock: pass it back to undo. Costs one tado call, plus one to read the devices when they were not read in the last 5 minutes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "serialNumber": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 32,
+            "pattern": "^[A-Z0-9]+$",
+            "description": "The device serialNumber from list_rooms, e.g. VA followed by digits."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "true locks the valve buttons, false unlocks them."
+          }
+        },
+        "required": ["serialNumber", "enabled"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "identify_device",
+      "title": "Identify device",
+      "description": "Make one tado device (radiator valve, sensor, thermostat, receiver or bridge) flash its light for a few seconds, so the user can tell which physical device it is. Changes no setting. Get serialNumber from list_rooms. Costs one or two tado calls, plus one to read the devices when they are not cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "serialNumber": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 32,
+            "pattern": "^[A-Z0-9]+$",
+            "description": "The device serialNumber from list_rooms, e.g. VA followed by digits."
+          }
+        },
+        "required": ["serialNumber"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_manual_control_default",
+      "title": "Set a room's manual change length",
+      "description": "Choose how long a temperature change made on a room's devices (turning a valve or thermostat by hand, or a change in the tado app that uses the room default) lasts: until the next schedule change, for durationMinutes, or until resumed. This is the room's \"manual control ends\" setting in the tado app; it does not change the room now. list_rooms shows the current one as manualControlDefault.until. Ask the user before calling. It stays until changed again. Answers the previous setting: pass it back to undo. Costs one tado call, plus one to read the rooms when they were not read in the last 5 minutes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "roomId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "description": "The roomId from list_rooms or get_room_state."
+          },
+          "until": {
+            "type": "string",
+            "enum": ["next_schedule_change", "timer", "until_resumed"],
+            "description": "When a manual change ends: at the next schedule change, after durationMinutes, or only when resumed."
+          },
+          "durationMinutes": {
+            "description": "Minutes, 5 to 1440. Required when until is timer; leave out otherwise.",
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 1440
+          }
+        },
+        "required": ["roomId", "until"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_holiday_mode",
+      "title": "Get holiday mode",
+      "description": "The home's holiday mode: whether it is enabled, its start and end (local to the home), and status: off, scheduled (starts later), active (now), ended (enabled but past its end) or unknown. While active, tado runs every room and the hot water on holiday settings (roomSettings, hotWaterSettings, as tado sends them). Needs a tado subscription (Auto-Assist). Costs at most one tado API call; answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_holiday_mode",
+      "title": "Set holiday mode",
+      "description": "Turn holiday mode on or off, or change its dates. Ask the user before calling: while active it puts every room and the hot water on holiday settings until the end date. enabled true with start and end books a holiday; with neither it re-enables the stored dates when they have not passed. enabled false cancels it (dates are kept unless given). Times are local to the home, on the hour or half hour. tado sometimes accepts a change without saving it, so the tool reads it back and says if it did not stick. After a holiday ends, tado may leave hot water off: check get_hot_water_state and use set_hot_water to resume its schedule. Needs a tado subscription (Auto-Assist). Answers the previous setting: pass it back to undo. Costs two tado calls, plus one to read the setting when it was not read in the last 5 minutes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "true to turn holiday mode on, false to cancel it."
+          },
+          "start": {
+            "description": "When the holiday starts, as YYYY-MM-DDTHH:MM in the home's local time (or with Z or an offset such as +01:00). Must be on the hour or half hour.",
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})(?::00)?(Z|[+-]\\d{2}:\\d{2})?$"
+          },
+          "end": {
+            "description": "When the holiday ends, as YYYY-MM-DDTHH:MM in the home's local time (or with Z or an offset such as +01:00). Must be on the hour or half hour.",
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2})(?::00)?(Z|[+-]\\d{2}:\\d{2})?$"
+          }
+        },
+        "required": ["enabled"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_energy_tariffs",
+      "title": "Get energy tariffs",
+      "description": "Energy IQ is tado's gas or electricity cost tracking, worked out from the meter readings and tariffs the user enters in the tado app. Lists the home's Energy IQ tariffs, newest start first: tariffId, unit (m3 for gas by volume, kWh), pricePerUnit (in the minor unit of the currency, e.g. pence or cents, per unit), startDate and endDate (YYYY-MM-DD; null when open-ended). Costs at most one tado API call; answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "add_energy_tariff",
+      "title": "Add energy tariff",
+      "description": "Energy IQ is tado's gas or electricity cost tracking, worked out from the meter readings and tariffs the user enters in the tado app. Adds a tariff: the price per unit from startDate (to endDate, or open-ended). Ask the user before calling. Not idempotent: calling twice adds two tariffs. Answers the new tariffId when tado sends one; undo with delete_energy_tariff. Costs one tado API call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unit": {
+            "type": "string",
+            "enum": ["m3", "kWh"],
+            "description": "What the price is per: m3 (gas metered by volume) or kWh."
+          },
+          "pricePerUnit": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1000,
+            "description": "Price per unit in the minor unit of the currency (pence or cents), above 0 and at most 1000, rounded to 2 decimals. If tado refuses it, try a whole number."
+          },
+          "startDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "First day the tariff applies, YYYY-MM-DD."
+          },
+          "endDate": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "Last day the tariff applies, YYYY-MM-DD, on or after startDate. Leave out for open-ended."
+          }
+        },
+        "required": ["unit", "pricePerUnit", "startDate"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "delete_energy_tariff",
+      "title": "Delete energy tariff",
+      "description": "Energy IQ is tado's gas or electricity cost tracking, worked out from the meter readings and tariffs the user enters in the tado app. Deletes one tariff. Ask the user before calling. Answers the deleted tariff as previous: pass it to add_energy_tariff to add it back (with a new tariffId). Costs one tado API call, plus one or two to read the tariffs when they are not cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "tariffId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The tariffId from get_energy_tariffs."
+          }
+        },
+        "required": ["tariffId"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_meter_readings",
+      "title": "Get meter readings",
+      "description": "Energy IQ is tado's gas or electricity cost tracking, worked out from the meter readings and tariffs the user enters in the tado app. Lists the meter readings entered for the home, newest first: readingId, date (YYYY-MM-DD) and reading (the number on the meter, in its own unit). Costs at most one tado API call; answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "description": "How many readings to return, newest first: 1 to 100, default 20.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "add_meter_reading",
+      "title": "Add meter reading",
+      "description": "Energy IQ is tado's gas or electricity cost tracking, worked out from the meter readings and tariffs the user enters in the tado app. Adds a meter reading: the whole number shown on the gas or electricity meter on a date (today by default). Ask the user before calling. Not idempotent: calling twice adds two readings. Answers the new readingId when tado sends one; undo with delete_meter_reading. Costs one tado API call.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reading": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "The meter reading as a whole number, in the meter’s own unit."
+          },
+          "date": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "description": "The day of the reading, YYYY-MM-DD in the home's time zone. Defaults to today. Not in the future."
+          }
+        },
+        "required": ["reading"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "delete_meter_reading",
+      "title": "Delete meter reading",
+      "description": "Energy IQ is tado's gas or electricity cost tracking, worked out from the meter readings and tariffs the user enters in the tado app. Deletes one meter reading. Ask the user before calling. Answers the deleted reading as previous: pass it to add_meter_reading to add it back (with a new readingId). Costs one tado API call, plus one or two to read the readings when they are not cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "readingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The readingId from get_meter_readings."
+          }
+        },
+        "required": ["readingId"],
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_home_features",
+      "title": "Get home features",
+      "description": "Which optional tado X features the home has, such as geofencing, open window detection or care & protect, as tado names them (sorted). Costs at most one tado API call; answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_flow_temperature",
+      "title": "Get boiler flow temperature",
+      "description": "The home's flow temperature optimisation: the cap on the temperature (°C) of the water the boiler sends to the radiators. A lower cap lets a condensing boiler run more efficiently, but rooms warm more slowly. minAllowedCelsius and maxAllowedCelsius are the range tado accepts. autoAdaptation, when enabled, lets tado tune the cap itself. Needs a boiler connected over OpenTherm; otherwise answers available false. Costs at most one tado API call; answers are cached.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "set_flow_temperature",
+      "title": "Set boiler flow temperature",
+      "description": "Change the cap on the water temperature the boiler sends to the radiators, or turn tado's automatic tuning of that cap (autoAdaptation) on or off. Ask the user before calling. It stays until changed again. Pass at least one of maxFlowTemperatureCelsius and autoAdaptation; the cap must be within the range get_flow_temperature reports. Needs a boiler connected over OpenTherm. Answers the previous setting: pass it back to undo. Costs one tado call, plus one to read the setting when it was not read in the last 5 minutes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "homeId": {
+            "description": "The homeId from list_homes. Can be left out when the account has one home.",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "maxFlowTemperatureCelsius": {
+            "description": "The new cap on the flow temperature, whole °C, within minAllowedCelsius and maxAllowedCelsius from get_flow_temperature. Leave out to keep it.",
+            "type": "integer",
+            "minimum": 20,
+            "maximum": 80
+          },
+          "autoAdaptation": {
+            "description": "true lets tado tune the cap itself; false turns that off. Leave out to keep it.",
+            "type": "boolean"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    },
+    {
+      "name": "get_api_usage",
+      "title": "Get tado API usage",
+      "description": "How much of the account's daily tado API quota is left: the daily limit, calls remaining and when it refills, as of the last tado call. Costs no tado API calls. tado allows 100 calls a day, or 20,000 with a tado subscription, shared by every app on the account.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "$schema": "https://json-schema.org/draft/2020-12/schema"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      }
+    }
+  ]
+}

@@ -44,6 +44,9 @@ export function fakeTado(options: FakeTadoOptions = {}) {
     /** Delay (ms) before answering a refresh, to test concurrency. */
     refreshDelayMs: 0,
     expiresIn: 599,
+    /** What device_authorize says: seconds between polls, and how long the code lasts. */
+    interval: 5,
+    deviceExpiresIn: 300,
     /** Data answers, by `"<host> <path>"`. */
     fixtures: new Map<string, unknown>(),
     /** Paths requested from my, hops, minder and energy, in order (host and path, no query; writes are
@@ -88,8 +91,8 @@ export function fakeTado(options: FakeTadoOptions = {}) {
           user_code: 'ABC123',
           verification_uri: 'https://login.tado.com/oauth2/device',
           verification_uri_complete: 'https://login.tado.com/oauth2/device?user_code=ABC123',
-          expires_in: 300,
-          interval: 5,
+          expires_in: state.deviceExpiresIn,
+          interval: state.interval,
         });
       }
       if (url.pathname === '/oauth2/token' && method === 'POST') {

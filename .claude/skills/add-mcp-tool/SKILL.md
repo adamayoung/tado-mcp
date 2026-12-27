@@ -113,6 +113,7 @@ Iterate with `npx vitest run test/tools/<area>.test.ts`.
 ## 5. Gate and ship
 
 ```sh
+npx tsx parity/golden/generate.ts   # the golden tools/list (parity/README.md)
 npm run format && npm run check
 ```
 
