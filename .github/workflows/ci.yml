@@ -3,6 +3,17 @@ name: CI
 on:
   push:
     branches: [main]
+    # Deploy follows every CI run on main, so skip pushes that can't change the live image:
+    # otherwise merging the Swift work would redeploy the server. Pull requests always run.
+    paths-ignore:
+      - 'swift/**'
+      - 'parity/**'
+      - 'test/**'
+      - 'eslint.config.js'
+      - 'docs/**'
+      - '.claude/**'
+      - '.github/workflows/**'
+      - '**.md'
   pull_request:
 
 permissions:

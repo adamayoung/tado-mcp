@@ -175,7 +175,8 @@ Step by step in `.claude/skills/add-mcp-tool`. The essentials:
 - Branch, `npm run check`, PR. CI must be green on Node 22 and 24 before merging.
 - Merging to `main` deploys (CI, then Deploy waits for `/healthz` to report the new revision):
   `.claude/skills/deploy-and-verify`. Infra changes need `infra/setup.sh` run by an Owner:
-  `.claude/skills/azure-ops`.
+  `.claude/skills/azure-ops`. A merge that only touches `swift/`, `parity/`, `test/`, docs, `*.md`,
+  `.claude/` or workflow files skips CI on `main`, so it doesn't deploy (`paths-ignore` in `ci.yml`).
 - The app runs on an App Service plan shared with the other MCP servers. The plan
   has its own resource group and belongs to the `adamayoung/mcp-platform` repo: change its size
   or settings there, never here. Everything else this app uses is in its own resource group.
