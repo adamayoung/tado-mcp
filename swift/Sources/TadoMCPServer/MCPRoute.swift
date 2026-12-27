@@ -88,14 +88,13 @@ struct MCPRoute: Sendable {
         guard let token = Self.bearerToken(request.headers[.authorization]) else { return challenge() }
         // Tokens are sealed with the server key, so there's nothing to guess and no per-IP limit to
         // apply (all claude.ai traffic shares Anthropic's IPs).
-        let ip = Logger.MetadataValue.string(
-            ClientAddress.withoutPort(request.clientAddress(context, trust: config.trustProxy)))
+        let ip = ClientAddress.withoutPort(request.clientAddress(context, trust: config.trustProxy))
         guard let caller = tokens.caller(for: token) else {
-            logger.info("auth rejected", metadata: ["ip": ip, "reason": "invalid_token"])
+            logger.info("auth rejected", metadata: ["ip": .string(ip), "reason": "invalid_token"])
             return challenge(error: "invalid_token")
         }
         guard config.allows(caller.session) else {
-            logger.info("audit", metadata: ["audit": "auth", "event": "not_allowed", "ip": ip])
+            auditAuth(logger, .notAllowed, ip: ip)
             return .rpcError(.forbidden, code: -32003, "This account is not allowed on this server")
         }
         return nil
@@ -160,7 +159,11 @@ extension Config {
     /// The ALLOWED_USERS check, on every use of a token. An empty list allows any account (each
     /// still had to approve the sign-in in tado and know the passphrase).
     func allows(_ session: TadoSession) -> Bool {
-        allowedUsers.value.isEmpty || allowedUsers.value.contains(session.email.value)
+        allows(email: session.email.value)
+    }
+
+    func allows(email: String) -> Bool {
+        allowedUsers.value.isEmpty || allowedUsers.value.contains(email)
     }
 }
 

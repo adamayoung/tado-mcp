@@ -58,6 +58,7 @@ struct ConfigTests {
         ("ALLOWED_USERS", "me"), ("ALLOWED_USERS", "tado:me@example.com"),
         ("PORT", "abc"), ("PORT", "0"), ("LOG_LEVEL", "loud"), ("READ_CALLS_PER_HOUR", "0"),
         ("TRUST_PROXY", "true"), ("TRUST_PROXY", "11"), ("OAUTH_REDIRECT_URIS", "http://app.example.com/cb"),
+        ("OAUTH_REDIRECT_URIS", "https://app.example.com/a b"), ("OAUTH_REDIRECT_URIS", "https:///cb"),
         ("OAUTH_ACCESS_TOKEN_TTL_SECONDS", "10"),
     ])
     func `names a bad setting without quoting it`(name: String, value: String) {

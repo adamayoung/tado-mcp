@@ -59,3 +59,14 @@ public struct TokenSealer: Sendable {
         Data("tado-mcp/\(kind.rawValue)/v\(version)".utf8)
     }
 }
+
+/// A short, stable fingerprint of a (long, sealed) client id, for binding codes and tokens to it and
+/// for naming it in logs.
+func fingerprint(_ clientID: String) -> String {
+    String(digest(clientID).prefix(22))
+}
+
+/// SHA-256, in base64url: a key for remembering a token by without holding it.
+func digest(_ text: String) -> String {
+    Data(SHA256.hash(data: Data(text.utf8))).base64URLEncodedString()
+}

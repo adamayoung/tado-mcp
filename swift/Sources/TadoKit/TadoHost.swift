@@ -10,6 +10,8 @@ public enum TadoHost: String, Sendable, CaseIterable {
     case energy
     /// tado's app GraphQL API. Only for making a device flash when hops can't.
     case graphql
+    /// tado's OAuth server. Only `TadoSignIn` calls it.
+    case login
 
     public var base: String {
         switch self {
@@ -18,6 +20,7 @@ public enum TadoHost: String, Sendable, CaseIterable {
         case .minder: "https://minder.tado.com/v1/"
         case .energy: "https://energy-insights.tado.com/api/"
         case .graphql: "https://ext.api.tado.com/apps/"
+        case .login: "https://login.tado.com/oauth2/"
         }
     }
 
@@ -26,7 +29,7 @@ public enum TadoHost: String, Sendable, CaseIterable {
     public var countsTowardsQuota: Bool {
         switch self {
         case .my, .hops, .minder: true
-        case .energy, .graphql: false
+        case .energy, .graphql, .login: false
         }
     }
 }

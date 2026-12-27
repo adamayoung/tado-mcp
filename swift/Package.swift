@@ -17,6 +17,7 @@ let lifecycle = Target.Dependency.product(name: "ServiceLifecycle", package: "sw
 
 let signals = Target.Dependency.product(name: "UnixSignals", package: "swift-service-lifecycle")
 let nio = Target.Dependency.product(name: "NIOCore", package: "swift-nio")
+let nioLocks = Target.Dependency.product(name: "NIOConcurrencyHelpers", package: "swift-nio")
 let nioFoundation = Target.Dependency.product(name: "NIOFoundationCompat", package: "swift-nio")
 let nioHTTP1 = Target.Dependency.product(name: "NIOHTTP1", package: "swift-nio")
 let httpTypes = Target.Dependency.product(name: "HTTPTypes", package: "swift-http-types")
@@ -44,15 +45,15 @@ let package = Package(
         .target(
             name: "TadoKit", dependencies: [httpClient, crypto, logging, nio, nioFoundation, nioHTTP1],
             swiftSettings: settings),
-        // Sealed tokens. The OAuth server (sign-in, refresh, pages) is phase 2 and goes here.
-        .target(name: "TadoOAuth", dependencies: ["TadoKit", crypto], swiftSettings: settings),
+        // The OAuth server, apart from its routes: sealed tokens, sign-in through tado, refreshes, pages.
+        .target(name: "TadoOAuth", dependencies: ["TadoKit", crypto, logging, nioLocks], swiftSettings: settings),
         // The MCP tools, their schemas, and the registry that runs, limits and audits them.
         .target(name: "TadoTools", dependencies: ["TadoKit", mcp, logging], swiftSettings: settings),
         // Config, logs and HTTP. A library, so tests can run the whole app in process.
         .target(
             name: "TadoMCPServer",
             dependencies: [
-                "TadoKit", "TadoOAuth", "TadoTools", mcp, hummingbird, httpClient, lifecycle, signals, logging,
+                "TadoKit", "TadoOAuth", "TadoTools", mcp, hummingbird, crypto, httpClient, lifecycle, signals, logging,
                 nio, nioFoundation, httpTypes,
             ],
             swiftSettings: settings
@@ -67,7 +68,8 @@ let package = Package(
         ),
         .testTarget(name: "TadoKitTests", dependencies: ["TadoKit", "TestSupport", logging], swiftSettings: settings),
         .testTarget(
-            name: "TadoOAuthTests", dependencies: ["TadoOAuth", "TadoKit", "TestSupport"], swiftSettings: settings),
+            name: "TadoOAuthTests", dependencies: ["TadoOAuth", "TadoKit", "TestSupport", logging],
+            swiftSettings: settings),
         .testTarget(
             name: "TadoToolsTests",
             dependencies: ["TadoTools", "TadoKit", "TestSupport", mcp, logging],
@@ -76,7 +78,7 @@ let package = Package(
         .testTarget(
             name: "TadoMCPServerTests",
             dependencies: [
-                "TadoMCPServer", "TadoKit", "TadoOAuth", "TestSupport", hummingbird, logging, nio, httpTypes,
+                "TadoMCPServer", "TadoKit", "TadoOAuth", "TestSupport", hummingbird, logging, nio, httpTypes, crypto,
                 .product(name: "HummingbirdTesting", package: "hummingbird"),
             ],
             swiftSettings: settings

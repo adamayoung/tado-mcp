@@ -17,8 +17,8 @@ public struct Caller: Sendable {
 
 /// What an access token holds. Short keys keep the tokens small; they match the TypeScript server's,
 /// so either server opens the other's tokens.
-public struct AccessPayload: Codable, Sendable {
-    public struct Home: Codable, Sendable {
+public struct AccessPayload: Codable, Sendable, Redacted {
+    public struct Home: Codable, Sendable, Redacted {
         public var i: Int
         public var n: String
         public var tz: String
@@ -51,10 +51,18 @@ public struct AccessPayload: Codable, Sendable {
         at = session.accessToken.value
         h = session.homes.map(Home.init)
     }
+
+    init(cid: String, n: String?, exp: Double, sub: String, at: String, h: [Home]) {
+        self.cid = cid
+        self.n = n
+        self.exp = exp
+        self.sub = sub
+        self.at = at
+        self.h = h
+    }
 }
 
-/// Opens the bearer tokens `/mcp` accepts. Issuing them is the OAuth server's job (phase 2), which
-/// seals the same `AccessPayload` with the same sealer.
+/// Opens the bearer tokens `/mcp` accepts. `AuthorizationServer` issues them.
 public struct AccessTokens: Sendable {
     private let sealer: TokenSealer
     private let now: Clock

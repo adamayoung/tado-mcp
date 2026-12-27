@@ -1,5 +1,6 @@
 public import Foundation
 public import TadoKit
+import TadoOAuth
 import TadoTools
 
 /// Settings from environment variables, named and checked as in the TypeScript server, so either
@@ -17,7 +18,6 @@ public struct Config: Sendable {
         case hops(Int)
     }
 
-    /// Used by the bearer check now, and by the sign-in endpoints in phase 2.
     public struct OAuth: Sendable {
         /// Public origin of this server, e.g. `https://mcp.example.com`, without a trailing slash.
         /// Also the OAuth issuer.
@@ -103,7 +103,8 @@ public struct Config: Sendable {
         }
         let extraRedirects = env.list("OAUTH_REDIRECT_URIS")
         for uri in extraRedirects {
-            guard let url = URL(string: uri), url.scheme == "https", url.host()?.isEmpty == false else {
+            // Also one the sign-in would never match, such as an unencoded space: better not to start.
+            guard uri.hasPrefix("https://"), RedirectRules(configured: [uri]).allowed(uri) != nil else {
                 throw Invalid("OAUTH_REDIRECT_URIS must be https URLs")
             }
         }
@@ -119,20 +120,16 @@ public struct Config: Sendable {
     }
 
     private static func publicOrigin(_ env: Reader) throws -> String {
-        guard let text = env.string("PUBLIC_URL"), let url = URLComponents(string: text),
-            let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-            let host = url.host?.lowercased(), !host.isEmpty
+        guard let text = env.string("PUBLIC_URL"), let url = URLComponents(string: text), let origin = webOrigin(url),
+            let host = url.host?.lowercased()
         else { throw Invalid("PUBLIC_URL must be this server's URL, e.g. https://mcp.example.com") }
-        guard scheme == "https" || ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host) else {
+        guard origin.hasPrefix("https:") || ["localhost", "127.0.0.1", "[::1]", "::1"].contains(host) else {
             throw Invalid("PUBLIC_URL must be https (except on localhost)")
         }
         guard ["", "/"].contains(url.path), url.query == nil, url.fragment == nil, url.user == nil else {
             throw Invalid("PUBLIC_URL must be an origin, e.g. https://host")
         }
-        // As browsers write an origin: no default port.
-        let defaultPort = scheme == "https" ? 443 : 80
-        let port = url.port.flatMap { $0 == defaultPort ? nil : ":\($0)" } ?? ""
-        return "\(scheme)://\(host)\(port)"
+        return origin
     }
 
     /// An ALLOWED_USERS entry is the email address the tado account signs in with.

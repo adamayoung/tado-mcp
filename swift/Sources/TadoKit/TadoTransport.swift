@@ -12,15 +12,17 @@ public enum HTTPMethod: String, Sendable {
     case delete = "DELETE"
 }
 
-public struct TadoRequest: Sendable {
+public struct TadoRequest: Sendable, Redacted {
     public let method: HTTPMethod
     public let host: TadoHost
     public let url: URL
-    public let accessToken: Secret<String>
+    /// Nil when signing in: there isn't one yet.
+    public let accessToken: Secret<String>?
     public let body: Data?
+    public var contentType = "application/json"
 }
 
-public struct TadoResponse: Sendable {
+public struct TadoResponse: Sendable, Redacted {
     public let status: Int
     /// Header values by lower-cased name.
     public let headers: [String: String]
@@ -31,6 +33,8 @@ public struct TadoResponse: Sendable {
         self.headers = headers
         self.body = body
     }
+
+    var isSuccess: Bool { (200..<300).contains(status) }
 }
 
 /// Sends one request to tado. The seam tests replace with a fake tado.
@@ -62,11 +66,13 @@ public struct HTTPTadoTransport: TadoTransport {
     public func send(_ request: TadoRequest) async throws -> TadoResponse {
         var http = HTTPClientRequest(url: request.url.absoluteString)
         http.method = .init(rawValue: request.method.rawValue)
-        http.headers.add(name: "Authorization", value: "Bearer \(request.accessToken.value)")
+        if let accessToken = request.accessToken {
+            http.headers.add(name: "Authorization", value: "Bearer \(accessToken.value)")
+        }
         http.headers.add(name: "Accept", value: "application/json")
         http.headers.add(name: "User-Agent", value: "tado-mcp")
         if let body = request.body {
-            http.headers.add(name: "Content-Type", value: "application/json")
+            http.headers.add(name: "Content-Type", value: request.contentType)
             http.body = .bytes(ByteBuffer(data: body))
         }
         let response = try await client.execute(http, deadline: .now() + Self.timeout)
