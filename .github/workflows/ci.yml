@@ -8,6 +8,8 @@ on:
     paths-ignore:
       - 'swift/**'
       - 'parity/**'
+      - 'test/**'
+      - 'eslint.config.js'
       - 'docs/**'
       - '.claude/**'
       - '.github/workflows/**'

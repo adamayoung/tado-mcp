@@ -48,7 +48,7 @@ The audit log is the app's JSON stdout, so it lands in the `AppServiceConsoleLog
 `:latest`, checks the image is public, signs in to Azure with OIDC, sets the web app's image, and
 waits until `/healthz` reports the new revision.
 
-CI skips pushes to `main` that only touch `swift/`, `parity/`, docs, `*.md`, `.claude/` or
+CI skips pushes to `main` that only touch `swift/`, `parity/`, `test/`, docs, `*.md`, `.claude/` or
 workflow files, so those merges don't deploy. Run Deploy by hand if you want one anyway.
 
 Rolling back means re-running Deploy on an older commit. Every commit's image stays on ghcr.io.
